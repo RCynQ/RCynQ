@@ -12,8 +12,8 @@ namespace RCynQ.Transports.Direct.Links;
 /// </summary>
 public sealed class DirectLinkProvider : ITransportLinkProvider
 {
-    /// <summary>The TCP probe.</summary>
-    private readonly ITcpProbe _probe;
+    /// <summary>Checks the peer of a link step by step.</summary>
+    private readonly INeighborProbe _probe;
 
     /// <summary>The clock.</summary>
     private readonly TimeProvider _timeProvider;
@@ -25,9 +25,9 @@ public sealed class DirectLinkProvider : ITransportLinkProvider
     /// Initializes a new instance of the <see cref="DirectLinkProvider"/> class.
     /// </summary>
     /// <param name="localizer">The localizer of the messages.</param>
-    /// <param name="probe">The TCP probe.</param>
+    /// <param name="probe">Checks the peer of a link step by step.</param>
     /// <param name="timeProvider">The clock.</param>
-    public DirectLinkProvider(ILocalizer localizer, ITcpProbe probe, TimeProvider timeProvider)
+    public DirectLinkProvider(ILocalizer localizer, INeighborProbe probe, TimeProvider timeProvider)
     {
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
         _probe = probe;

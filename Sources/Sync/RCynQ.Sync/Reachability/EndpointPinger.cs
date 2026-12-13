@@ -84,6 +84,11 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
     /// <summary>The outcome of the last ping, or <see langword="null"/> when there was none.</summary>
     private LinkState? _last;
 
+    /// <summary>
+    /// The relays the last ping passed, or <see langword="null"/> when the last ping got no answer through them.
+    /// </summary>
+    private PassedPath? _passed;
+
     /// <summary>Whether a ping runs behind a request.</summary>
     private bool _pinging;
 
@@ -137,7 +142,8 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
         ArgumentNullException.ThrowIfNull(chain);
         if (!LeadsToCounterpart(link, chain))
         {
-            return null;
+            // A relay the counterpart has just answered through passes traffic, whatever a probe of its own port says.
+            return PassedState(link);
         }
 
         if (_options.WaitForResult)
@@ -224,10 +230,10 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
     {
         try
         {
-            LinkState state;
+            (LinkState State, PassedPath? Passed) outcome;
             try
             {
-                state = await PingAndKeepAsync(link, chain, _shutdown.Token);
+                outcome = await PingAndKeepAsync(link, chain, _shutdown.Token);
             }
             finally
             {
@@ -238,7 +244,7 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
                 }
             }
 
-            await PublishAsync(state, link, _shutdown.Token);
+            await PublishAsync(outcome.State, outcome.Passed, link, _shutdown.Token);
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
@@ -255,27 +261,28 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
     /// <returns>The outcome.</returns>
     private async Task<LinkState> PingAsync(ChainLinkConfig link, IReadOnlyList<ChainLinkConfig> chain, CancellationToken cancellationToken)
     {
-        var state = await PingAndKeepAsync(link, chain, cancellationToken);
-        await PublishAsync(state, link, cancellationToken);
+        var (state, passed) = await PingAndKeepAsync(link, chain, cancellationToken);
+        await PublishAsync(state, passed, link, cancellationToken);
         return state;
     }
 
     /// <summary>
-    /// Pings the peer of a link and keeps the outcome as the last one.
+    /// Pings the peer of a link and keeps the outcome as the last one, with the relays it passed.
     /// </summary>
     /// <param name="link">The link to the counterpart endpoint.</param>
     /// <param name="chain">All links of the node.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The outcome.</returns>
-    private async Task<LinkState> PingAndKeepAsync(ChainLinkConfig link, IReadOnlyList<ChainLinkConfig> chain, CancellationToken cancellationToken)
+    /// <returns>The outcome, and the relays it passed or <see langword="null"/> when the peer did not answer through them.</returns>
+    private async Task<(LinkState State, PassedPath? Passed)> PingAndKeepAsync(ChainLinkConfig link, IReadOnlyList<ChainLinkConfig> chain, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var state = await PingOnceAsync(link, chain, cancellationToken);
+            var (state, passed) = await PingOnceAsync(link, chain, cancellationToken);
             lock (_sync)
             {
                 _last = state;
+                _passed = passed;
             }
 
             if (state.Status == LinkStatus.Failed)
@@ -284,7 +291,7 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
                 _routes?.RequestCheck();
             }
 
-            return state;
+            return (state, passed);
         }
         finally
         {
@@ -293,14 +300,28 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
     }
 
     /// <summary>
-    /// Publishes an outcome, so the application shows it without asking.
+    /// Publishes an outcome, so the application shows it without asking, and the relays the answer came through.
     /// </summary>
     /// <param name="state">The outcome.</param>
+    /// <param name="passed">The relays the answer came through, or <see langword="null"/> when there was no answer.</param>
     /// <param name="link">The link.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that completes when the outcome is published.</returns>
-    private Task PublishAsync(LinkState state, ChainLinkConfig link, CancellationToken cancellationToken)
-        => _events.PublishLinkStateAsync(new LinkStateChangedEvent(WithContact(state, link)), cancellationToken);
+    private async Task PublishAsync(LinkState state, PassedPath? passed, ChainLinkConfig link, CancellationToken cancellationToken)
+    {
+        await _events.PublishLinkStateAsync(new LinkStateChangedEvent(WithContact(state, link)), cancellationToken);
+        if (passed is null)
+        {
+            return;
+        }
+
+        // A probe of a relay's own port may have failed a moment ago (a slow network, a short timeout), while the answer
+        // has just come through it: the relay is shown as what the answer proves.
+        foreach (var hop in passed.Hops)
+        {
+            await _events.PublishLinkStateAsync(new LinkStateChangedEvent(HopState(hop, passed)), cancellationToken);
+        }
+    }
 
     /// <summary>
     /// Opens the path to the peer and asks it whether it is ready to exchange with this node.
@@ -308,14 +329,17 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
     /// <param name="link">The link to the counterpart endpoint.</param>
     /// <param name="chain">All links of the node.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The outcome; a failure of the ping is an outcome, not an exception.</returns>
-    private async Task<LinkState> PingOnceAsync(ChainLinkConfig link, IReadOnlyList<ChainLinkConfig> chain, CancellationToken cancellationToken)
+    /// <returns>
+    /// The outcome, a failure of the ping being an outcome and not an exception; and the relays passed, or
+    /// <see langword="null"/> when no answer came through them.
+    /// </returns>
+    private async Task<(LinkState State, PassedPath? Passed)> PingOnceAsync(ChainLinkConfig link, IReadOnlyList<ChainLinkConfig> chain, CancellationToken cancellationToken)
     {
         var peer = link.Peer.Id;
         var token = await _tokens.GetTokenAsync(cancellationToken);
         if (string.IsNullOrEmpty(token))
         {
-            return State(link, LinkStatus.Failed, _localizer.Format("Ping.NoToken", peer));
+            return (State(link, LinkStatus.Failed, _localizer.Format("Ping.NoToken", peer)), null);
         }
 
         ChainRoute route;
@@ -325,7 +349,7 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
         }
         catch (ArgumentException ex)
         {
-            return State(link, LinkStatus.Failed, _localizer.Format("Ping.NoPath", peer, _localizer.Describe(ex)));
+            return (State(link, LinkStatus.Failed, _localizer.Format("Ping.NoPath", peer, _localizer.Describe(ex))), null);
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -340,7 +364,7 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
             }
             catch (SyncBridgeException ex)
             {
-                return State(link, LinkStatus.Failed, _localizer.Format("Ping.NoPath", peer, _localizer.Describe(ex)));
+                return (State(link, LinkStatus.Failed, _localizer.Format("Ping.NoPath", peer, _localizer.Describe(ex))), null);
             }
 
             await using (path)
@@ -359,20 +383,22 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException)
                 {
-                    return State(link, LinkStatus.Failed, _localizer.Format("Ping.NoAnswer", peer, ex.Message));
+                    return (State(link, LinkStatus.Failed, _localizer.Format("Ping.NoAnswer", peer, ex.Message)), null);
                 }
 
                 using (response)
                 {
                     var text = await response.Content.ReadAsStringAsync(timeout.Token);
                     var elapsed = (long)(_timeProvider.GetUtcNow() - started).TotalMilliseconds;
-                    return Read(link, chain, response.StatusCode, text, elapsed);
+
+                    // Any answer, a refusal too, came through every relay on the way.
+                    return (Read(link, chain, response.StatusCode, text, elapsed), Passed(link, chain));
                 }
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return State(link, LinkStatus.Failed, _localizer.Format("Ping.Timeout", peer, (int)_options.Timeout.TotalSeconds));
+            return (State(link, LinkStatus.Failed, _localizer.Format("Ping.Timeout", peer, (int)_options.Timeout.TotalSeconds)), null);
         }
     }
 
@@ -422,6 +448,53 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
         return status is HttpStatusCode.Unauthorized or HttpStatusCode.NotFound
             ? State(link, LinkStatus.Degraded, _localizer.Format("Ping.OldVersion", peer))
             : State(link, LinkStatus.Failed, _localizer.Format("Ping.BadAnswer", peer, (int)status));
+    }
+
+    /// <summary>
+    /// Describes the relays a ping to the counterpart endpoint has just passed.
+    /// </summary>
+    /// <param name="link">The link to the counterpart endpoint.</param>
+    /// <param name="chain">All links of the node.</param>
+    /// <returns>The relays, passed now.</returns>
+    private PassedPath Passed(ChainLinkConfig link, IReadOnlyList<ChainLinkConfig> chain)
+        => new(link, chain.Where(candidate => candidate.Id != link.Id).ToArray(), _timeProvider.GetUtcNow());
+
+    /// <summary>
+    /// Tells the state of a relay the last ping passed, while that answer is fresh.
+    /// </summary>
+    /// <param name="link">The link to the relay.</param>
+    /// <returns>
+    /// The relay as ready, or <see langword="null"/> when the last ping did not pass it, got no answer, or is older than
+    /// <see cref="EndpointPingOptions.CacheTime"/>: then its transport tells.
+    /// </returns>
+    private LinkState? PassedState(ChainLinkConfig link)
+    {
+        PassedPath? passed;
+        lock (_sync)
+        {
+            passed = _passed;
+        }
+
+        if (passed is null || _timeProvider.GetUtcNow() - passed.At >= _options.CacheTime)
+        {
+            return null;
+        }
+
+        var hop = passed.Hops.FirstOrDefault(candidate => candidate.Id == link.Id);
+        return hop is null ? null : HopState(hop, passed);
+    }
+
+    /// <summary>
+    /// Creates the state of a relay an answer of the counterpart endpoint came through.
+    /// </summary>
+    /// <param name="hop">The link to the relay.</param>
+    /// <param name="passed">The relays the answer came through.</param>
+    /// <returns>The relay as ready, as of the answer.</returns>
+    private LinkState HopState(ChainLinkConfig hop, PassedPath passed)
+    {
+        var at = passed.At.ToLocalTime().ToString("T", _localizer.Culture);
+        var message = _localizer.Format("Ping.HopPasses", hop.Peer.Id, passed.Endpoint.Peer.Id, at);
+        return new LinkState(hop.Id, hop.Name, hop.Transport, LinkStatus.Ready, message, passed.At);
     }
 
     /// <summary>
@@ -492,4 +565,12 @@ public sealed class EndpointPinger : IEndpointProbe, IDisposable
             return null;
         }
     }
+
+    /// <summary>
+    /// The relays an answer of the counterpart endpoint came through.
+    /// </summary>
+    /// <param name="Endpoint">The link to the counterpart endpoint that answered.</param>
+    /// <param name="Hops">The links to the relays on the way.</param>
+    /// <param name="At">When the answer came.</param>
+    private sealed record PassedPath(ChainLinkConfig Endpoint, IReadOnlyList<ChainLinkConfig> Hops, DateTimeOffset At);
 }

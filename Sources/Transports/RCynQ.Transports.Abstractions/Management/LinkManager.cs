@@ -218,7 +218,7 @@ public sealed class LinkManager : ILinkManager, IAsyncDisposable
         {
             // The counterpart endpoint behind a relay cannot be reached directly, so asking its transport would
             // report a node that exchanges patches as unreachable. Its state comes from a ping along the chain, which
-            // also publishes its own outcomes.
+            // also publishes its own outcomes; so does the state of a relay that ping has just passed.
             if (_endpointProbe is not null && await _endpointProbe.GetStateAsync(config, chain, cancellationToken) is { } probed)
             {
                 states.Add(probed);

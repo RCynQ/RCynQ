@@ -2,6 +2,7 @@ using FluentAssertions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using RCynQ.Core.Abstractions.Events;
+using RCynQ.Core.Abstractions.Network;
 using RCynQ.Core.Abstractions.Processes;
 using RCynQ.Core.Abstractions.Repositories;
 using RCynQ.Core.Config;
@@ -323,23 +324,34 @@ public sealed class DiagnosticsTests : IDisposable
     }
 
     /// <summary>
-    /// Verifies that a neighbour without an SSH server is probed on its TLS port, where it listens.
+    /// Verifies that the neighbour check tells what each neighbour showed, and fails for a neighbour whose port is open
+    /// with nobody behind it: on a Relay every link is a neighbour.
     /// </summary>
     /// <returns>A task representing the test.</returns>
     [Fact]
-    public async Task Neighbour_Check_Probes_The_Tls_Port_Of_A_Peer_Without_Ssh()
+    public async Task Neighbour_Check_Tells_What_Each_Neighbour_Showed()
     {
-        var probe = Substitute.For<RCynQ.Core.Abstractions.Network.ITcpProbe>();
-        probe.CanConnectAsync("origin.internal", 18444, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
-        var peer = new PeerDescriptor(
+        var probe = Substitute.For<INeighborProbe>();
+        var origin = new PeerDescriptor(
             new NodeId("origin-1"), "Origin", NodeRole.Origin, "origin.internal", 22, "rcynq",
             endpointMode: EndpointMode.Direct, tlsFingerprint: "SHA256:" + new string('C', 64), endpointPort: 18444);
-        var chain = new[] { new ChainLinkConfig(Guid.NewGuid(), "origin", TransportKind.Direct, peer, 0, 18444, 1000) };
+        var workstation = new PeerDescriptor(new NodeId("workstation-1"), "Workstation", NodeRole.Workstation, "workstation.internal", 22, "rcynq");
+        var chain = new[]
+        {
+            new ChainLinkConfig(Guid.NewGuid(), "origin", TransportKind.Direct, origin, 0, 18444, 1000),
+            new ChainLinkConfig(Guid.NewGuid(), "workstation", TransportKind.Direct, workstation, 0, 18443, 1000)
+        };
+        probe.ProbeAsync(origin, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new NeighborProbeResult(NeighborAnswer.NodeAnswers, "RCynQ of origin-1 works."));
+        probe.ProbeAsync(workstation, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new NeighborProbeResult(NeighborAnswer.PortOpen, "no SSH server answers."));
+        var relay = new NodeConfig(new NodeId("relay-1"), "Relay", NodeRole.Relay, null, null);
 
-        var result = await new NeighborReachabilityCheck(TestTexts.English, probe).RunAsync(Context(_fixture.WorkstationNode, chain: chain));
+        var mixed = await new NeighborReachabilityCheck(TestTexts.English, probe).RunAsync(Context(relay, chain: chain));
+        var answering = await new NeighborReachabilityCheck(TestTexts.English, probe).RunAsync(Context(relay, chain: chain.Take(1).ToArray()));
 
-        result.Passed.Should().BeTrue(result.Message);
-        await probe.DidNotReceive().CanConnectAsync("origin.internal", 22, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        mixed.Passed.Should().BeFalse("an open port is not an answer");
+        mixed.Message.Should().Contain("workstation: no SSH server answers.").And.NotContain("origin-1");
+        answering.Passed.Should().BeTrue(answering.Message);
+        answering.Message.Should().Contain("origin: RCynQ of origin-1 works.");
     }
 
     /// <summary>

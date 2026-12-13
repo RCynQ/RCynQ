@@ -32,6 +32,9 @@ public sealed class TransportTests : IDisposable
     /// <summary>The TCP probe mock.</summary>
     private readonly ITcpProbe _probe = Substitute.For<ITcpProbe>();
 
+    /// <summary>The mock of the step-by-step check of a neighbour.</summary>
+    private readonly INeighborProbe _neighbors = Substitute.For<INeighborProbe>();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TransportTests"/> class.
     /// </summary>
@@ -44,18 +47,24 @@ public sealed class TransportTests : IDisposable
     }
 
     /// <summary>
-    /// Verifies Direct success.
+    /// Verifies that a Direct link is ready when the service of its peer answers, confirmed or not, and that the state
+    /// carries what the check found.
     /// </summary>
+    /// <param name="answer">How far the check of the peer got.</param>
     /// <returns>A task representing the test.</returns>
-    [Fact]
-    public async Task Direct_Is_Ready_When_Reachable()
+    [Theory]
+    [InlineData(NeighborAnswer.NodeAnswers)]
+    [InlineData(NeighborAnswer.ServiceAnswers)]
+    public async Task Direct_Is_Ready_When_The_Service_Of_The_Peer_Answers(NeighborAnswer answer)
     {
-        _probe.CanConnectAsync("origin.internal", 22, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
-        var link = new DirectLink(TestTexts.English, Link(TransportKind.Direct), _probe, TimeProvider.System);
+        var config = Link(TransportKind.Direct);
+        _neighbors.ProbeAsync(config.Peer, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new NeighborProbeResult(answer, "the SSH server answers"));
+        var link = new DirectLink(TestTexts.English, config, _neighbors, TimeProvider.System);
 
         await link.StartAsync();
 
         link.CurrentState.Status.Should().Be(LinkStatus.Ready);
+        link.CurrentState.Message.Should().Be("the SSH server answers");
         (await link.GetStatusAsync()).IsUsable.Should().BeTrue();
         (await link.DiagnoseAsync()).Passed.Should().BeTrue();
         await link.StopAsync();
@@ -63,18 +72,22 @@ public sealed class TransportTests : IDisposable
     }
 
     /// <summary>
-    /// Verifies Direct failure.
+    /// Verifies that a Direct link fails when its peer does not answer, and that an open port with nobody behind it is
+    /// not taken for an answer.
     /// </summary>
+    /// <param name="answer">How far the check of the peer got.</param>
     /// <returns>A task representing the test.</returns>
-    [Fact]
-    public async Task Direct_Fails_When_Unreachable()
+    [Theory]
+    [InlineData(NeighborAnswer.Unreachable)]
+    [InlineData(NeighborAnswer.PortOpen)]
+    public async Task Direct_Fails_When_The_Service_Of_The_Peer_Does_Not_Answer(NeighborAnswer answer)
     {
-        _probe.CanConnectAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(false);
-        var link = new DirectLink(TestTexts.English, Link(TransportKind.Direct), _probe, TimeProvider.System);
+        _neighbors.ProbeAsync(Arg.Any<PeerDescriptor>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new NeighborProbeResult(answer, "no SSH server answers"));
+        var link = new DirectLink(TestTexts.English, Link(TransportKind.Direct), _neighbors, TimeProvider.System);
 
         var start = () => link.StartAsync();
 
-        (await start.Should().ThrowAsync<SyncBridgeException>()).Which.Message.Should().Contain("not reachable");
+        (await start.Should().ThrowAsync<SyncBridgeException>()).Which.Message.Should().Contain("no SSH server answers");
         link.CurrentState.Status.Should().Be(LinkStatus.Failed);
         var diagnosis = await link.DiagnoseAsync();
         diagnosis.Passed.Should().BeFalse();
@@ -82,26 +95,38 @@ public sealed class TransportTests : IDisposable
     }
 
     /// <summary>
-    /// Verifies that a peer without an SSH server is checked on its TLS port, with an advice that does not mention sshd.
+    /// Verifies that a peer that answers with a key other than the pinned one fails, with an advice about the address
+    /// and the identity of the node instead of the network.
     /// </summary>
     /// <returns>A task representing the test.</returns>
     [Fact]
-    public async Task Direct_Checks_The_Tls_Port_Of_A_Peer_Without_Ssh()
+    public async Task Direct_Fails_When_Another_Node_Answers()
+    {
+        _neighbors.ProbeAsync(Arg.Any<PeerDescriptor>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new NeighborProbeResult(NeighborAnswer.OtherNode, "another SSH server"));
+        var link = new DirectLink(TestTexts.English, Link(TransportKind.Direct), _neighbors, TimeProvider.System);
+
+        var diagnosis = await link.DiagnoseAsync();
+
+        diagnosis.Passed.Should().BeFalse();
+        diagnosis.SuggestedFix.Should().Be(TestTexts.English.Format("Direct.CheckIdentity", "origin.internal", 22, "origin"));
+    }
+
+    /// <summary>
+    /// Verifies that a peer without an SSH server gets an advice about its TLS port that does not mention sshd.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Direct_Advises_The_Tls_Port_Of_A_Peer_Without_Ssh()
     {
         var peer = new PeerDescriptor(
             new NodeId("origin"), "Origin", NodeRole.Origin, "origin.internal", 22, "rcynq",
             endpointMode: EndpointMode.Direct, tlsFingerprint: "SHA256:" + new string('B', 64), endpointPort: 18444);
         var config = new ChainLinkConfig(Guid.NewGuid(), "to-origin", TransportKind.Direct, peer, 0, 18444, 0);
-        _probe.CanConnectAsync("origin.internal", 18444, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
+        _neighbors.ProbeAsync(peer, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new NeighborProbeResult(NeighborAnswer.PortOpen, "RCynQ does not answer"));
+        var link = new DirectLink(TestTexts.English, config, _neighbors, TimeProvider.System);
 
-        var link = new DirectLink(TestTexts.English, config, _probe, TimeProvider.System);
-        await link.StartAsync();
-
-        link.CurrentState.Status.Should().Be(LinkStatus.Ready);
-        await _probe.DidNotReceive().CanConnectAsync("origin.internal", 22, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
-
-        _probe.CanConnectAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(false);
         var diagnosis = await link.DiagnoseAsync();
+
         diagnosis.SuggestedFix.Should().Contain("18444").And.NotContain("sshd");
     }
 
@@ -196,7 +221,7 @@ public sealed class TransportTests : IDisposable
     {
         var factory = new TransportLinkFactory(TestTexts.English, new ITransportLinkProvider[]
         {
-            new DirectLinkProvider(TestTexts.English, _probe, TimeProvider.System),
+            new DirectLinkProvider(TestTexts.English, _neighbors, TimeProvider.System),
             new AmneziaWgLinkProvider(TestTexts.English, Substitute.For<IAmneziaWgCli>(), _probe, TimeProvider.System)
         });
 

@@ -156,6 +156,7 @@ public static class SyncServiceCollectionExtensions
                 provider.GetRequiredService<ILocalForwardManager>(),
                 hostKeys: provider.GetService<RCynQ.Ssh.Keys.HostKeys.IPinnedHostKeyGuard>())));
         services.TryAddSingleton<RCynQ.Core.Abstractions.Transports.IEndpointProbe>(provider => provider.GetRequiredService<Reachability.EndpointPinger>());
+        services.TryAddSingleton<RCynQ.Core.Abstractions.Network.INeighborProbe, Reachability.NeighborProbe>();
         services.TryAddSingleton<Maintenance.DataRetentionService>();
         return services;
     }

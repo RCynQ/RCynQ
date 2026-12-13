@@ -108,6 +108,66 @@ public sealed class EndpointPingerTests : IDisposable
     }
 
     /// <summary>
+    /// Verifies that an answer of the counterpart endpoint makes the relay it came through ready, both in the published
+    /// states and in the state asked for afterwards: a relay cannot be shown unreachable while the answer passed it.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Answer_Through_The_Relay_Shows_The_Relay_Ready()
+    {
+        var published = new List<LinkState>();
+        _events.PublishLinkStateAsync(Arg.Any<LinkStateChangedEvent>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask)
+            .AndDoes(call => published.Add(call.Arg<LinkStateChangedEvent>().State));
+        using var pinger = Pinger(wait: true);
+
+        await pinger.GetStateAsync(Endpoint, _chain);
+        var hop = await pinger.GetStateAsync(Hop, _chain);
+
+        published.Should().Contain(state => state.LinkId == Hop.Id && state.Status == LinkStatus.Ready);
+        hop!.Status.Should().Be(LinkStatus.Ready);
+        hop.Message.Should().Contain("relay-1").And.Contain("origin-1");
+    }
+
+    /// <summary>
+    /// Verifies that a refusal also proves the relay: the answer came through it, whatever it says.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Refusal_Through_The_Relay_Still_Shows_The_Relay_Ready()
+    {
+        _peer.Answer = () => PingPeer.Json(HttpStatusCode.Unauthorized, """{"reason":"InvalidToken","error":"The link token is missing or invalid."}""");
+        using var pinger = Pinger(wait: true);
+
+        await pinger.GetStateAsync(Endpoint, _chain);
+
+        (await pinger.GetStateAsync(Hop, _chain))!.Status.Should().Be(LinkStatus.Ready);
+    }
+
+    /// <summary>
+    /// Verifies that the relay is left to its transport when no answer came through it, and once the answer that
+    /// proved it is no longer fresh.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Relay_Is_Left_To_Its_Transport_Without_A_Fresh_Answer_Through_It()
+    {
+        using var pinger = Pinger(wait: true);
+        await pinger.GetStateAsync(Endpoint, _chain);
+
+        _time.Advance(TimeSpan.FromSeconds(31));
+        var stale = await pinger.GetStateAsync(Hop, _chain);
+
+        _forwards.StartAsync(Arg.Any<SshEndpoint>(), Arg.Any<IReadOnlyList<SshEndpoint>>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new SshExecutionException("ssh: connect to host relay.example port 22: Connection timed out"));
+        await pinger.GetStateAsync(Endpoint, _chain);
+        var failed = await pinger.GetStateAsync(Hop, _chain);
+
+        stale.Should().BeNull("the answer that proved the relay is too old");
+        failed.Should().BeNull("the last ping got no answer through the relay");
+    }
+
+    /// <summary>
     /// Verifies that a request for the state does not wait for the ping: it answers "being checked" at once, the ping
     /// runs behind it, and its outcome is published for the application to show.
     /// </summary>
@@ -142,8 +202,9 @@ public sealed class EndpointPingerTests : IDisposable
     [Fact]
     public async Task Outcome_Is_Kept_For_A_While_And_Then_Asked_Again()
     {
+        // Only the outcome of the ping counts here; the relay it passed is published as well.
         var published = new SemaphoreSlim(0);
-        _events.PublishLinkStateAsync(Arg.Any<LinkStateChangedEvent>(), Arg.Any<CancellationToken>())
+        _events.PublishLinkStateAsync(Arg.Is<LinkStateChangedEvent>(evt => evt.State.LinkId == Endpoint.Id), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask)
             .AndDoes(_ => published.Release());
         using var pinger = Pinger();
