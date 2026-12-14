@@ -23,17 +23,19 @@ public static class ServiceConnectionResolver
     /// <param name="environment">Reads an environment variable; <see langword="null"/> uses the process environment.</param>
     /// <param name="currentDirectory">The directory searched for <c>syncbridge.json</c>; <see langword="null"/> uses the current directory.</param>
     /// <param name="userConfigPath">The per-user configuration fallback; <see langword="null"/> uses <see cref="ConfigLocations.UserConfigPath"/>.</param>
+    /// <param name="configPath">The configuration already chosen (the active Workstation profile), or <see langword="null"/> to resolve it here.</param>
     /// <returns>The settings.</returns>
     public static ServiceConnectionSettings Resolve(
         IReadOnlyList<string> args,
         Func<string, string?>? environment = null,
         string? currentDirectory = null,
-        string? userConfigPath = null)
+        string? userConfigPath = null,
+        string? configPath = null)
     {
         ArgumentNullException.ThrowIfNull(args);
         environment ??= Environment.GetEnvironmentVariable;
 
-        var configPath = ConfigLocations.Resolve(Argument(args, "--config"), environment, currentDirectory, userConfigPath);
+        configPath ??= ConfigLocations.Resolve(Argument(args, "--config"), environment, currentDirectory, userConfigPath);
 
         // The same reader as the rest of the application: it finds the section whatever the case of its name, as the
         // service does, so the port and the token file are not guessed from defaults for such a file.

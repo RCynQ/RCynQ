@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using RCynQ.UI.Controls;
+using RCynQ.UI.Services.Profiles;
 using RCynQ.UI.Services.Shell;
 using RCynQ.UI.ViewModels;
 using RCynQ.UI.ViewModels.Navigation;
@@ -76,6 +77,8 @@ public partial class MainWindow : Window
         {
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         }
+
+        ProfileAccent.Apply(this, _viewModel?.AccentColor);
     }
 
     /// <summary>
@@ -106,6 +109,13 @@ public partial class MainWindow : Window
     /// <param name="e">The event arguments.</param>
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // The underline of the selected tab and the running line take the colour of the profile.
+        if (e.PropertyName == nameof(MainViewModel.AccentColor))
+        {
+            ProfileAccent.Apply(this, _viewModel?.AccentColor);
+            return;
+        }
+
         if (e.PropertyName == nameof(MainViewModel.SelectedTab))
         {
             UpdateOverflowSelection();

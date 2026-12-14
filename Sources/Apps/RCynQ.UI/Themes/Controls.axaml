@@ -424,7 +424,7 @@
     <Setter Property="Height" Value="3" />
     <Setter Property="CornerRadius" Value="3" />
     <Setter Property="Margin" Value="12,0" />
-    <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ProfileAccentBrush}" />
     <Setter Property="VerticalAlignment" Value="Bottom" />
   </Style>
   <!-- Must follow the base indicator style: with equal selectors Avalonia applies the later style. -->

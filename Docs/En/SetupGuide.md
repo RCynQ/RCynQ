@@ -264,18 +264,30 @@ Command line: `rcynq patch list`, `rcynq patch resolve <id> --policy KeepLocal|A
 
 **Closing the window.** On Windows and macOS closing the window only hides it: the node keeps working, and the RCynQ icon in the notification area (the menu bar on macOS) brings the window back. **Exit** in the menu of the icon ends RCynQ together with its service. Starting RCynQ again while it runs shows the same window. **Settings → Window** turns this off. On Linux it is off until you turn it on: the icon shows only on a desktop that shows tray icons (on GNOME, with the AppIndicator extension).
 
-**Changing the role.** **Role and nodes → Node role** changes the role and the path of the node; the service restarts with them.
+**Changing the role.** **Role and nodes → Node role** changes the role and the path of the node; the service restarts with them. With two or more Workstation profiles the role cannot change: delete the extra profiles first.
 
 **Starting over.** **Settings → Danger zone → Delete node data…** deletes the configuration, keys, database, patches, history and logs of the node and its lines in `authorized_keys`, once you type the identifier of the node. The repositories, the settings of the application, the SSH server and the firewall rule stay. Then the first setup opens, where any role can be chosen. The neighbours still know the old node: remove its link there and connect again.
 
 Command line, with RCynQ closed: `rcynq node reset`. It shows what goes and what stays and asks for the identifier of the node; `--confirm <node-id>` gives it in advance, for scripts.
+
+## 16. Several jobs: Workstation profiles
+
+A Workstation can work for several jobs, each with its own Origin. The cards at the top of **Overview** are the profiles; the active one is outlined in its colour.
+
+- **New profile:** the **+** card. Give it a name and a colour. RCynQ switches to it and opens its first setup: the role stays Workstation, and the offered node identifier ends with the identifier of the profile, so the Origins tell the profiles apart. Then connect it as in sections 3–6 or with an invitation. Until the setup is done, the button at the top left returns to the previous profile.
+- **Switching:** click a card. RCynQ waits for a sending, receiving or Pull to end, stops the service of the active profile and starts the other one. Only the active profile runs; a sleeping profile loses nothing, since the Workstation asks its Origin itself.
+- **Editing:** right-click a card → **Edit**: name and colour.
+- **Deleting:** right-click a card → **Delete**, then type the name of the profile. Its links, list of repositories, keys, database and its lines in `authorized_keys` go, except lines another profile still needs; the working copies stay. The active profile and the only one cannot be deleted. The Origin and the Relays of the profile still know its key: remove it there too.
+- **Role:** with two or more profiles the role cannot change.
+- **Command line:** `rcynq` works with the active profile; `--profile <name or id>` chooses another, for example `rcynq status --profile Work`. `rcynq node reset --profile <name>` deletes an inactive profile with its node. `--profile` cannot be combined with `--config` or `RCYNQ_CONFIG`.
+- **Invitations** reach a profile only while it is active.
 
 ## Updating from an earlier version
 
 Earlier versions called the roles Source, Mediator and Dest. They are now Workstation, Relay and Origin.
 
 1. Update **all** nodes together: old and new versions do not understand each other.
-2. Start each node. Its configuration is converted by itself; the previous file is kept as `syncbridge.json.bak`.
+2. Start each node. Its configuration is converted by itself; the previous file is kept as `syncbridge.json.bak`. It moves into the profile "Main"; its data stay where they are. Relative paths in it are rewritten to name the same files; if `syncbridge.json.bak` is already there, the copy is `syncbridge.json.1.bak`.
 3. On nodes with an SSH server press **Role and nodes → Allow node connections** once. It rewrites the old key lines, which allowed more than is needed now.
 
 ## If something does not work

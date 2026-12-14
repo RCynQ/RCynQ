@@ -31,6 +31,11 @@ public sealed class ApiTokenProvider
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _token = string.IsNullOrEmpty(settings.ApiToken) ? null : settings.ApiToken;
+        if (settings.ActivePath is { } active)
+        {
+            // Another profile has its own data folder and its own token.
+            active.Changed += (_, _) => Invalidate();
+        }
     }
 
     /// <summary>
@@ -78,7 +83,7 @@ public sealed class ApiTokenProvider
     /// <returns>The path of the token file.</returns>
     private string CurrentTokenFile()
         => _settings.IsTokenFileDerived
-            ? ServiceConnectionResolver.DefaultTokenFile(LocalConfigFile.TryLoad(_settings.ConfigPath), _settings.ConfigPath)
+            ? ServiceConnectionResolver.DefaultTokenFile(LocalConfigFile.TryLoad(_settings.CurrentConfigPath), _settings.CurrentConfigPath)
             : _settings.TokenSource;
 
     /// <summary>

@@ -39,7 +39,8 @@ public static class CliHost
         services.AddSingleton(localizer);
         configure?.Invoke(services);
         services.TryAddSingleton<INodeDataEraser, NodeDataEraser>();
-        services.TryAddSingleton<ILocalServiceProbe, HttpLocalServiceProbe>();
+        services.TryAddSingleton<ILocalServiceProbe>(_ => new HttpLocalServiceProbe());
+        services.TryAddSingleton<IConfigPathResolver>(_ => ConfigPathResolver.CreateDefault(localizer));
         foreach (var command in typeof(CliHost).Assembly.GetTypes().Where(type => typeof(ICommand).IsAssignableFrom(type) && type is { IsAbstract: false, IsInterface: false }))
         {
             services.AddTransient(command);

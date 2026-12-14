@@ -43,6 +43,27 @@ public sealed class EnrollCommandTests : IDisposable
     }
 
     /// <summary>
+    /// Verifies that an enrollment for a Workstation profile that is not active is refused with a clear message instead of
+    /// being handed to the service of another profile on the same port.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Enrollment_For_Inactive_Profile_Is_Refused()
+    {
+        var handler = new RecordingHandler("""{"status":"ok","role":"Workstation","nodeId":"other-profile"}""");
+        var command = Command(Encode(new EnrollmentRequest(Guid.NewGuid(), "c2VjcmV0", Card(), "en")), handler);
+        using var console = new FakeInMemoryConsole();
+
+        var run = async () => await command.ExecuteAsync(console);
+
+        var error = (await run.Should().ThrowAsync<CommandException>()).Which;
+        error.ExitCode.Should().Be(1);
+        error.Message.Should().Be(TestTexts.English.Get("Enroll.ProfileNotActive"));
+        handler.Request!.Method.Should().Be(HttpMethod.Get, "only the health of the service was asked");
+        handler.Request.RequestUri.Should().Be(new Uri("http://127.0.0.1:18555" + ApiRoutes.HEALTH));
+    }
+
+    /// <summary>
     /// Verifies that a login with the key that carries no enrollment, or anything else, ends without asking the service.
     /// </summary>
     /// <param name="original">The command the SSH server received, or <see langword="null"/> for an interactive login.</param>

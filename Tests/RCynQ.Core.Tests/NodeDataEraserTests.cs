@@ -15,6 +15,32 @@ public sealed class NodeDataEraserTests : IDisposable
     private readonly NodeDataEraser _eraser = new();
 
     /// <summary>
+    /// Verifies that resetting the first Workstation profile of a portable installation, whose data folder holds the
+    /// data folders of the other profiles, leaves those folders alone.
+    /// </summary>
+    [Fact]
+    public void Reset_Of_The_First_Profile_Keeps_The_Other_Profiles()
+    {
+        var data = Path.Combine(_root, "data");
+        var config = Path.Combine(_root, "config", "profiles", "aaaa0001", SyncBridgeOptions.DEFAULT_FILE_NAME);
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        File.WriteAllText(config, "{}");
+        var main = AppDataPaths.FromRoot(data);
+        Directory.CreateDirectory(main.KeysDirectory);
+        File.WriteAllText(main.DatabasePath, "db");
+        var other = AppDataPaths.FromRoot(Path.Combine(data, "profiles", "aaaa0002"));
+        Directory.CreateDirectory(other.KeysDirectory);
+        File.WriteAllText(other.DatabasePath, "db");
+
+        var report = _eraser.Erase(_eraser.Plan(new SyncBridgeOptions { NodeId = "ws-main", DataRoot = data }, config, _root));
+
+        report.IsComplete.Should().BeTrue();
+        File.Exists(main.DatabasePath).Should().BeFalse();
+        File.Exists(other.DatabasePath).Should().BeTrue();
+        Directory.Exists(other.KeysDirectory).Should().BeTrue();
+    }
+
+    /// <summary>
     /// Verifies that the configuration, the data of the node and its data directory go, while the settings of the user
     /// interface and the files of other programs in the same folders stay.
     /// </summary>

@@ -14,6 +14,8 @@ One program serves three roles; the role is chosen in the configuration.
 
 A chain is `Workstation → Relay(s) → Origin`. With no Relay the two ends connect directly.
 
+**Workstation profiles.** A Workstation can serve several jobs, each with its own Origin, Relays, routes, repositories, keys and history. A profile is a node configuration with a data folder of its own. Only the active profile runs: a switch stops the service of one profile and starts it with the configuration of the other. The role belongs to the program: with two or more profiles it stays Workstation. The command line works with the active profile, `--profile <name or id>` chooses another, and an explicit `--config` or `RCYNQ_CONFIG` turns the profiles off.
+
 ## Rule: the repository on the Origin is only read
 
 - RCynQ never pushes and never creates a commit, a remote, a setting or a ref of its own in a Git repository on an Origin, and does not refresh its index (Git runs with `GIT_OPTIONAL_LOCKS=0`).
@@ -102,8 +104,13 @@ The inviting node checks the ticket, uses it up in one step, imports the card an
 
 ```
 <program folder>/
-  config/syncbridge.json     node settings, links, repositories
+  config/
+    ui-settings.json         settings of the application: language, window, active profile
+    profiles/<id>/
+      profile.json           name, colour and creation time of the profile
+      syncbridge.json        node settings, links, repositories
   data/
+    profiles/<id>/           data of a further profile, laid out as below
     rcynq.db                 SQLite: peers, links, patches, history, encrypted secrets (signing key)
     keys/                    SSH key, TLS certificate, API token, known_hosts
     patches/  backups/       patch content and files replaced by a patch
@@ -113,6 +120,8 @@ The inviting node checks the ticket, uses it up in one step, imports the card an
 ```
 
 A configuration file written by an earlier version is converted at start; the original is kept as `syncbridge.json.bak`.
+
+The first profile, "Main", keeps the data folder the node used before; further profiles get `data/profiles/<id>`. Outside a portable installation the configuration is in the application data folder of the user (`%APPDATA%\RCynQ` on Windows) and the data in the local one (`%LOCALAPPDATA%\RCynQ`). On the first start of this version the configuration of an earlier version moves into the profile "Main" with its data where they are. Its relative paths are rewritten to name the same files, and a copy of it stays next to an earlier backup: `syncbridge.json.bak`, or `syncbridge.json.1.bak` when that name is taken. Lines of `authorized_keys` written by invitations of the earlier version name the old file and reach the active profile. Two RCynQ processes starting at once take turns through the file `profiles.lock` in the configuration folder. Folders deleted on disk are handled at start: without any profile a new "Main" is made and its first setup opens; when the active profile is gone, the first remaining one opens.
 
 ## Projects
 

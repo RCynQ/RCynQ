@@ -3,6 +3,7 @@ using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RCynQ.Core.Config;
+using RCynQ.Core.Config.Profiles;
 using RCynQ.Core.Enums;
 using RCynQ.Core.Events;
 using RCynQ.Localization;
@@ -12,10 +13,12 @@ using RCynQ.UI.Services.Configuration;
 using RCynQ.UI.Services.Dispatching;
 using RCynQ.UI.Services.Events;
 using RCynQ.UI.Services.Hosting;
+using RCynQ.UI.Services.Profiles;
 using RCynQ.UI.Services.Reset;
 using RCynQ.UI.ViewModels.Formatting;
 using RCynQ.UI.ViewModels.Navigation;
 using RCynQ.UI.ViewModels.Pages;
+using RCynQ.UI.ViewModels.Profiles;
 using RCynQ.UI.ViewModels.Repositories;
 using RCynQ.UI.ViewModels.Setup;
 
@@ -76,10 +79,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Whether the first-run setup is shown instead of the tabs.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSetupReturnVisible))]
     private bool _isSetupVisible;
 
     /// <summary>Whether the service is being started or restarted, so the page area shows that work is going on.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStartingShown))]
     private bool _isStarting;
 
     /// <summary>The problem that prevents using the service, shown once instead of per-page errors.</summary>
@@ -87,8 +92,41 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasStartupError))]
     private string? _startupError;
 
+    /// <summary>The active Workstation profile, or <see langword="null"/> without profiles.</summary>
+    [ObservableProperty]
+    private ProfileInfo? _activeProfile;
+
+    /// <summary>Whether a switch of the profile runs, so the cards and the choice of the repository wait for it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStartingShown))]
+    private bool _isSwitchingProfile;
+
+    /// <summary>The step a switch of the profile is at, or <see langword="null"/>.</summary>
+    [ObservableProperty]
+    private ProfileSwitchProgress? _switchProgress;
+
+    /// <summary>The colour of the accent of the window: the active profile, or the one a switch goes to.</summary>
+    [ObservableProperty]
+    private ProfileColor? _accentColor;
+
+    /// <summary>The profile a failed switch came from, offered to return to, or <see langword="null"/>.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ReturnText), nameof(IsSetupReturnVisible))]
+    private ProfileInfo? _returnProfile;
+
+    /// <summary>What happened to the profiles on their own (a profile not found, data lost), or <see langword="null"/>.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProfileNotice))]
+    private string? _profileNotice;
+
     /// <summary>The localizer of the messages.</summary>
     private readonly ILocalizer _localizer;
+
+    /// <summary>Switches the Workstation profiles, or <see langword="null"/> without profiles.</summary>
+    private readonly IProfileSwitcher? _profileSwitcher;
+
+    /// <summary>The profile a running switch goes to: the window loads for it before it becomes the active one.</summary>
+    private ProfileInfo? _switchingTo;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MainViewModel"/> class.
@@ -110,6 +148,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <param name="settings">The settings page.</param>
     /// <param name="repositories">The repositories of the node; <see langword="null"/> shows no switcher.</param>
     /// <param name="updates">Tells about a new version; <see langword="null"/> shows no banner of it.</param>
+    /// <param name="profileSwitcher">Switches the Workstation profiles; <see langword="null"/> without profiles.</param>
+    /// <param name="profiles">The cards of the Workstation profiles; <see langword="null"/> without profiles.</param>
     public MainViewModel(
         ILocalizer localizer,
         IServiceApiClient api,
@@ -127,8 +167,24 @@ public sealed partial class MainViewModel : ObservableObject
         LogsViewModel logs,
         SettingsViewModel settings,
         RepositoriesViewModel? repositories = null,
-        UpdateViewModel? updates = null)
+        UpdateViewModel? updates = null,
+        IProfileSwitcher? profileSwitcher = null,
+        ProfilesViewModel? profiles = null)
     {
+        _profileSwitcher = profileSwitcher;
+        Profiles = profiles;
+        overview.Profiles = profiles;
+        if (profiles is not null)
+        {
+            // Several profiles exist only on a Workstation: the role of the program cannot change then.
+            profiles.Reloaded += (_, _) =>
+            {
+                roleAndNodes.LockRole(profiles.Count > 1);
+                settings.LockResetForProfiles(profiles.Count > 1);
+            };
+            profiles.ActiveEdited += (_, edited) => ActiveProfile = edited;
+        }
+
         Repositories = repositories;
         Updates = updates;
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
@@ -251,6 +307,21 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Gets a value indicating whether the copied-installation warning is shown.</summary>
     public bool HasInstallationWarning => !string.IsNullOrEmpty(InstallationWarning);
 
+    /// <summary>Gets the cards of the Workstation profiles, or <see langword="null"/> without profiles.</summary>
+    public ProfilesViewModel? Profiles { get; }
+
+    /// <summary>Gets a value indicating whether the ring of a starting service covers the page; a switch of the profile shows its own steps.</summary>
+    public bool IsStartingShown => IsStarting && !IsSwitchingProfile;
+
+    /// <summary>Gets a value indicating whether a message about the profiles is shown.</summary>
+    public bool HasProfileNotice => !string.IsNullOrEmpty(ProfileNotice);
+
+    /// <summary>Gets a value indicating whether the setup of a new profile offers the way back to the profile it came from.</summary>
+    public bool IsSetupReturnVisible => IsSetupVisible && ReturnProfile is not null;
+
+    /// <summary>Gets the text of the button that returns to the profile a failed switch came from.</summary>
+    public string? ReturnText => ReturnProfile is null ? null : _localizer.Format("Profile.ReturnTo", ReturnProfile.Name);
+
     /// <summary>Gets the page of the selected tab.</summary>
     public PageViewModelBase? CurrentPage => SelectedTab?.Page;
 
@@ -261,11 +332,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// <returns>A task representing the operation.</returns>
     public async Task InitializeAsync()
     {
-        if (!File.Exists(_controller.ConfigPath))
+        if (!LocalConfigFile.IsConfigured(_controller.ConfigPath))
         {
             ShowSetup(null);
             return;
         }
+
+        CheckProfileData();
 
         SetConnectionText(() => _localizer.Get("Main.StartingService"));
         IsStarting = true;
@@ -285,6 +358,11 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 var config = await _api.GetConfigAsync();
                 role = config.Role;
+                if (Profiles is not null)
+                {
+                    Profiles.IsVisible = config.Role == NodeRole.Workstation;
+                }
+
                 SetNodeTitle(() => $"RCynQ — {config.Name} ({config.Role})");
                 Branches.Configure(config.Capabilities);
                 Overview.Configure(config);
@@ -496,6 +574,150 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Switches to another Workstation profile: its service runs instead of the one of the active profile, and the window
+    /// shows it. When the new service does not start, the window stays on the new profile, shows why and offers the way
+    /// back.
+    /// </summary>
+    /// <param name="to">The profile to switch to.</param>
+    /// <returns>A task that completes when the switch ended.</returns>
+    public async Task SwitchProfileAsync(ProfileInfo to)
+    {
+        ArgumentNullException.ThrowIfNull(to);
+        var from = ActiveProfile;
+        if (_profileSwitcher is null || from is null || from.Id == to.Id || IsSwitchingProfile)
+        {
+            return;
+        }
+
+        Profiles?.BeginSwitch(to);
+        AccentColor = to.Color;
+        IsSwitchingProfile = true;
+        ReturnProfile = null;
+        _switchingTo = to;
+
+        // A message about the profile being left does not belong to the next one; the new profile may give its own.
+        var notice = ProfileNotice;
+        ProfileNotice = null;
+        try
+        {
+            var result = await _profileSwitcher.SwitchAsync(from, to, ReloadAsync, new DispatchedProgress(this), CancellationToken.None);
+            if (!result.Changed || (!result.Succeeded && result.Error is null))
+            {
+                // Nothing was touched: the profile stays with its message, and a reason, if any, is shown.
+                AccentColor = from.Color;
+                ProfileNotice = notice;
+                if (result.Error is not null)
+                {
+                    StartupError = result.Error;
+                }
+
+                return;
+            }
+
+            ActiveProfile = to;
+            if (!result.Succeeded)
+            {
+                InvalidatePages(except: null);
+                StartupError = result.Error;
+                ReturnProfile = from;
+            }
+            else if (IsSetupVisible)
+            {
+                // A new profile opens its setup: until it is done, the way back to the profile it came from stays.
+                ReturnProfile = from;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Whatever went wrong, the window stays usable: it tells why and offers the way back.
+            ActiveProfile = to;
+            InvalidatePages(except: null);
+            StartupError = _localizer.Format("Profile.SwitchFailed", _localizer.Describe(ex));
+            ReturnProfile = from;
+        }
+        finally
+        {
+            _switchingTo = null;
+            IsSwitchingProfile = false;
+            SwitchProgress = null;
+        }
+    }
+
+    /// <summary>
+    /// Loads the window again for the profile that runs now.
+    /// </summary>
+    /// <returns>A task that completes when the window shows the new profile.</returns>
+    private Task ReloadAsync()
+    {
+        _initialized = false;
+        return InitializeAsync();
+    }
+
+    /// <summary>
+    /// Returns to the profile a failed switch came from.
+    /// </summary>
+    /// <returns>A task that completes when the switch ended.</returns>
+    [RelayCommand]
+    private async Task ReturnToProfileAsync()
+    {
+        if (ReturnProfile is { } back)
+        {
+            await SwitchProfileAsync(back);
+        }
+    }
+
+    /// <summary>
+    /// Warns when the data of the active profile were deleted while its configuration stayed: it starts with new keys,
+    /// which its neighbours do not know.
+    /// </summary>
+    private void CheckProfileData()
+    {
+        if (ActiveProfile is null || LocalConfigFile.TryLoad(_controller.ConfigPath) is not { } options)
+        {
+            return;
+        }
+
+        if (NodeDataPresence.IsLost(options, _controller.ConfigPath, ConfigLocations.FindPortableRoot()))
+        {
+            ProfileNotice = _localizer.Get("Profile.DataLost");
+        }
+    }
+
+    /// <summary>
+    /// Hides the message about the profiles.
+    /// </summary>
+    [RelayCommand]
+    private void DismissProfileNotice() => ProfileNotice = null;
+
+    /// <summary>
+    /// Shows the cards of the new active profile.
+    /// </summary>
+    /// <param name="value">The active profile.</param>
+    partial void OnActiveProfileChanged(ProfileInfo? value)
+    {
+        AccentColor = value?.Color;
+        Profiles?.Reload(value?.Id);
+    }
+
+    /// <summary>
+    /// Shows the step of a switch over the overview.
+    /// </summary>
+    /// <param name="value">The step.</param>
+    partial void OnSwitchProgressChanged(ProfileSwitchProgress? value)
+    {
+        if (Profiles is not null)
+        {
+            Profiles.Progress = value;
+        }
+    }
+
+    /// <summary>
+    /// Locks the cards while a switch runs.
+    /// </summary>
+    /// <param name="value">Whether a switch runs.</param>
+    partial void OnIsSwitchingProfileChanged(bool value) => Profiles?.SetSwitching(value);
+
+    /// <summary>
     /// Warns when a portable installation carries the data of a node created on another computer.
     /// </summary>
     private void CheckInstallation()
@@ -536,6 +758,10 @@ public sealed partial class MainViewModel : ObservableObject
     /// <param name="error">The problem that opened the setup, or <see langword="null"/>.</param>
     private void ShowSetup(string? error)
     {
+        // During a switch the window loads for the profile it goes to, which is not the active one yet.
+        var profile = _switchingTo ?? ActiveProfile;
+        var further = profile is not null && Profiles?.Count > 1;
+        Setup.UseProfile(further ? profile!.Id : null, roleLocked: further);
         Setup.Load(LocalConfigFile.TryLoad(_controller.ConfigPath), error);
         StartupError = null;
         IsSetupVisible = true;
@@ -550,6 +776,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task CompleteSetupAsync()
     {
         IsSetupVisible = false;
+        ReturnProfile = null;
         if (_controller.IsManaged)
         {
             SetConnectionText(() => _localizer.Get("Main.RestartingService"));
@@ -768,5 +995,23 @@ public sealed partial class MainViewModel : ObservableObject
         _eventsLost = !connected && _initialized;
         IsConnected = connected;
         SetConnectionText(connected ? () => _localizer.Get("Main.Connected") : () => _localizer.Get("Main.EventsReconnecting"));
+    }
+
+    /// <summary>
+    /// Hands the steps of a switch of the profile to the window on its thread, as they come.
+    /// </summary>
+    private sealed class DispatchedProgress : IProgress<ProfileSwitchProgress>
+    {
+        /// <summary>The window model that shows the steps.</summary>
+        private readonly MainViewModel _owner;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DispatchedProgress"/> class.
+        /// </summary>
+        /// <param name="owner">The window model that shows the steps.</param>
+        public DispatchedProgress(MainViewModel owner) => _owner = owner;
+
+        /// <inheritdoc />
+        public void Report(ProfileSwitchProgress value) => _owner._dispatcher.Post(() => _owner.SwitchProgress = value);
     }
 }

@@ -34,11 +34,17 @@ public abstract class NodeCommandBase : ICommand
     [CommandOption("config", 'c', Description = "Path of syncbridge.json (default: RCYNQ_CONFIG or ./syncbridge.json).")]
     public string? ConfigPath { get; set; }
 
+    /// <summary>
+    /// Gets or sets the Workstation profile to work with.
+    /// </summary>
+    [CommandOption("profile", 'p', Description = "Name or id of the Workstation profile (default: the active profile).")]
+    public string? Profile { get; set; }
+
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(IConsole console)
     {
         var cancellationToken = console.RegisterCancellationHandler();
-        await using var context = await _contexts.CreateAsync(ConfigPath, cancellationToken);
+        await using var context = await _contexts.CreateAsync(ConfigPath, Profile, cancellationToken);
         try
         {
             await ExecuteAsync(context, console, cancellationToken);

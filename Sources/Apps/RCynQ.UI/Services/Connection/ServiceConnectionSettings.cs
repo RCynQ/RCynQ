@@ -1,3 +1,5 @@
+using RCynQ.UI.Services.Configuration;
+
 namespace RCynQ.UI.Services.Connection;
 
 /// <summary>
@@ -15,4 +17,15 @@ public sealed record ServiceConnectionSettings(Uri ServiceUri, string ApiToken, 
     /// setup and a reset decide, so it is worked out again whenever the token is read again.
     /// </summary>
     public bool IsTokenFileDerived { get; init; }
+
+    /// <summary>
+    /// Gets the configuration of the active Workstation profile, which a switch of the profile changes; when it is
+    /// <see langword="null"/> the configuration stays <see cref="ConfigPath"/>.
+    /// </summary>
+    public IActiveConfigPath? ActivePath { get; init; }
+
+    /// <summary>
+    /// Gets the configuration file the service runs with now.
+    /// </summary>
+    public string CurrentConfigPath => ActivePath?.ConfigPath ?? ConfigPath;
 }

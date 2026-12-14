@@ -54,6 +54,15 @@ public sealed partial class ChangedFileItemViewModel : ChangedRowViewModel
     /// <summary>Gets a value indicating whether the other node already has this version of the file.</summary>
     public bool AlreadySent => File.AlreadySent;
 
+    /// <summary>Gets a value indicating whether the neighbour has this version because this node sent it.</summary>
+    public bool IsPeerSent => File.AlreadySent && File.PeerVersion == PeerVersionKind.Sent;
+
+    /// <summary>Gets a value indicating whether the neighbour has this version because this node received it from there.</summary>
+    public bool IsPeerReceived => File.AlreadySent && File.PeerVersion == PeerVersionKind.Received;
+
+    /// <summary>Gets a value indicating whether the neighbour has this version and the history does not tell which way it went.</summary>
+    public bool IsPeerInSync => File.AlreadySent && File.PeerVersion is PeerVersionKind.Unknown or PeerVersionKind.None;
+
     /// <summary>Gets a value indicating whether only a part of the changes of the file goes.</summary>
     public bool IsPartial => File.Partial != PartialChangeState.None;
 

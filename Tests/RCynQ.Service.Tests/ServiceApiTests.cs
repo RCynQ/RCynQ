@@ -41,6 +41,21 @@ public sealed class ServiceApiTests
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     /// <summary>
+    /// Verifies that health names the node that runs, so a client can tell the service of another profile on the same
+    /// port from its own.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Health_Names_The_Node()
+    {
+        await using var host = await ServiceTestHost.StartAsync(NodeRole.Workstation);
+
+        var health = await host.CreateClient(withApiToken: false).GetFromJsonAsync<HealthResponse>(ApiRoutes.HEALTH, _json);
+
+        health.Should().Be(new HealthResponse("ok", nameof(NodeRole.Workstation), "workstation-1"));
+    }
+
+    /// <summary>
     /// Verifies that health is public and management endpoints require the local API token.
     /// </summary>
     /// <returns>A task representing the test.</returns>

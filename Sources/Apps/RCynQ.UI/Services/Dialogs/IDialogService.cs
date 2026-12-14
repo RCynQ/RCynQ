@@ -132,6 +132,20 @@ public interface IDialogService
     Task<bool> ShowResetNodeDialogAsync(ResetNodeDialogViewModel dialog);
 
     /// <summary>
+    /// Shows the window that names a Workstation profile and gives it a colour.
+    /// </summary>
+    /// <param name="dialog">The window model.</param>
+    /// <returns><see langword="true"/> when the user saved.</returns>
+    Task<bool> ShowProfileEditDialogAsync(ProfileEditDialogViewModel dialog);
+
+    /// <summary>
+    /// Shows the confirmation of the deletion of a Workstation profile.
+    /// </summary>
+    /// <param name="dialog">The window model.</param>
+    /// <returns><see langword="true"/> when the user confirmed by the name of the profile.</returns>
+    Task<bool> ShowProfileDeleteDialogAsync(ProfileDeleteDialogViewModel dialog);
+
+    /// <summary>
     /// Picks a folder.
     /// </summary>
     /// <param name="title">The picker title.</param>

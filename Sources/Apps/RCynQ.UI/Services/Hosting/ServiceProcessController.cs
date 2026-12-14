@@ -3,6 +3,7 @@ using System.Globalization;
 using RCynQ.Localization;
 using RCynQ.UI.Enums;
 using RCynQ.UI.Services.Api;
+using RCynQ.UI.Services.Configuration;
 
 namespace RCynQ.UI.Services.Hosting;
 
@@ -87,7 +88,7 @@ public sealed class ServiceProcessController : IServiceController, IDisposable
     public event EventHandler<ServiceControllerStatus>? StatusChanged;
 
     /// <inheritdoc />
-    public string ConfigPath => _settings.ConfigPath;
+    public string ConfigPath => _settings.CurrentConfigPath;
 
     /// <inheritdoc />
     public ServiceControllerStatus Status
@@ -186,6 +187,18 @@ public sealed class ServiceProcessController : IServiceController, IDisposable
     private async Task<ServiceStartResult> EnsureRunningCoreAsync(CancellationToken cancellationToken)
     {
         var healthy = await _api.IsHealthyAsync(cancellationToken).ConfigureAwait(false);
+        if (healthy && await ForeignNodeAsync(cancellationToken).ConfigureAwait(false) is { } foreign)
+        {
+            // The service of another Workstation profile still holds the port: it is not ours, and ours cannot start
+            // until it is gone.
+            healthy = await WaitForPortAsync(cancellationToken).ConfigureAwait(false);
+            if (healthy)
+            {
+                Status = ServiceControllerStatus.Failed;
+                return new ServiceStartResult(ServiceStartOutcome.Failed, _localizer.Format("Host.ForeignService", _settings.ServiceUri.Port, foreign));
+            }
+        }
+
         if (healthy)
         {
             if (IsManaged)
@@ -262,6 +275,43 @@ public sealed class ServiceProcessController : IServiceController, IDisposable
         ReleaseProcess();
         Status = ServiceControllerStatus.Failed;
         return new ServiceStartResult(ServiceStartOutcome.Failed, _localizer.Format("Host.Timeout", _options.StartTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>
+    /// Asks the service on the port which node it is.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The identifier of another node that answers, or <see langword="null"/> when the service is this node's
+    /// or does not name its node.</returns>
+    private async Task<string?> ForeignNodeAsync(CancellationToken cancellationToken)
+    {
+        var answered = (await _api.GetHealthAsync(cancellationToken).ConfigureAwait(false))?.NodeId;
+        var expected = LocalConfigFile.TryLoad(ConfigPath)?.NodeId;
+        return string.IsNullOrEmpty(answered) || string.IsNullOrEmpty(expected) || string.Equals(answered, expected, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : answered;
+    }
+
+    /// <summary>
+    /// Waits until the service of another node leaves the port, at most as long as a start may take.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns><see langword="true"/> when the other service still answers; <see langword="false"/> when the port is free
+    /// or this node's service answers now.</returns>
+    private async Task<bool> WaitForPortAsync(CancellationToken cancellationToken)
+    {
+        var started = _timeProvider.GetTimestamp();
+        while (_timeProvider.GetElapsedTime(started) < _options.StartTimeout)
+        {
+            await Task.Delay(_options.PollInterval, _timeProvider, cancellationToken).ConfigureAwait(false);
+            if (!await _api.IsHealthyAsync(cancellationToken).ConfigureAwait(false) ||
+                await ForeignNodeAsync(cancellationToken).ConfigureAwait(false) is null)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

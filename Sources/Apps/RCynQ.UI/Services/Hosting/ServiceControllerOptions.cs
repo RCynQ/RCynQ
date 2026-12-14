@@ -15,7 +15,7 @@ public sealed class ServiceControllerOptions
     public TimeSpan ShutdownRequestTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>Gets the interval between health checks while the service starts.</summary>
-    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(300);
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(100);
 
     /// <summary>Gets the identifier passed to the service with <c>--parent-pid</c>.</summary>
     public int ParentProcessId { get; init; } = Environment.ProcessId;

@@ -218,6 +218,11 @@ public interface IServiceApiClient
     /// <returns><see langword="true"/> when the service answers.</returns>
     Task<bool> IsHealthyAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Asks the service on the port which node it is; never throws for connection failures.</summary>
+    /// <param name="cancellationToken">A token to cancel the request.</param>
+    /// <returns>The answer, or <see langword="null"/> when nothing answers or the answer is not one.</returns>
+    Task<HealthResponse?> GetHealthAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Asks the service to stop gracefully.</summary>
     /// <param name="cancellationToken">A token to cancel the request.</param>
     /// <returns>A task that completes when the request was accepted.</returns>

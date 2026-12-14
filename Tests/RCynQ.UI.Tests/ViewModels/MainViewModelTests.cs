@@ -1,19 +1,24 @@
+using System.ComponentModel;
 using FluentAssertions;
 using NSubstitute;
 using RCynQ.Core.Api;
+using RCynQ.Core.Config.Profiles;
 using RCynQ.Core.Diagnostics;
 using RCynQ.Core.Enums;
 using RCynQ.Core.Events;
 using RCynQ.Core.State;
+using RCynQ.Localization;
 using RCynQ.UI.Enums;
 using RCynQ.UI.Services.Api;
 using RCynQ.UI.Services.Dialogs;
 using RCynQ.UI.Services.Events;
 using RCynQ.UI.Services.Hosting;
+using RCynQ.UI.Services.Profiles;
 using RCynQ.UI.Tests.Support;
 using RCynQ.UI.ViewModels;
 using RCynQ.UI.ViewModels.Navigation;
 using RCynQ.UI.ViewModels.Pages;
+using RCynQ.UI.ViewModels.Profiles;
 using RCynQ.UI.ViewModels.Setup;
 
 namespace RCynQ.UI.Tests.ViewModels;
@@ -47,6 +52,215 @@ public sealed class MainViewModelTests : IDisposable
         File.WriteAllText(_configPath, """{ "SyncBridge": { "NodeId": "node-1", "Role": "Relay" } }""");
         _controller.ConfigPath.Returns(_configPath);
         _controller.EnsureRunningAsync(Arg.Any<CancellationToken>()).Returns(new ServiceStartResult(ServiceStartOutcome.AlreadyRunning, "running"));
+    }
+
+    /// <summary>
+    /// Verifies that the minimal configuration of a new Workstation profile (only its data folder) opens the first setup
+    /// without starting the service and without an error.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Minimal_Profile_Config_Opens_Setup_Without_Error()
+    {
+        File.WriteAllText(_configPath, """{ "SyncBridge": { "DataRoot": "../../data/profiles/aaaa0001" } }""");
+        var main = Create();
+
+        await main.InitializeAsync();
+
+        main.IsSetupVisible.Should().BeTrue();
+        main.StartupError.Should().BeNull();
+        await _controller.DidNotReceive().EnsureRunningAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Verifies that when the new profile does not start the window stays on it, shows why and offers the way back, and
+    /// that the way back switches to the profile it came from.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Return_Command_Switches_Back_After_Failure()
+    {
+        var switcher = Substitute.For<IProfileSwitcher>();
+        var main = Create(switcher);
+        var first = new ProfileInfo("aaaa0001", "Main", ProfileColor.Blue, DateTimeOffset.UnixEpoch, _root);
+        var second = new ProfileInfo("aaaa0002", "Work", ProfileColor.Green, DateTimeOffset.UnixEpoch, Path.Combine(_root, "work"));
+        main.ActiveProfile = first;
+        switcher.SwitchAsync(first, second, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(new ProfileSwitchResult(false, "boom"));
+        switcher.SwitchAsync(second, first, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(new ProfileSwitchResult(true, null));
+
+        await main.SwitchProfileAsync(second);
+
+        main.ActiveProfile.Should().Be(second);
+        main.StartupError.Should().Be("boom");
+        main.ReturnProfile.Should().Be(first);
+        main.ReturnText.Should().Be(TestTexts.Russian.Format("Profile.ReturnTo", "Main"));
+        main.IsSwitchingProfile.Should().BeFalse();
+
+        await main.ReturnToProfileCommand.ExecuteAsync(null);
+
+        await switcher.Received(1).SwitchAsync(second, first, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>());
+        main.ActiveProfile.Should().Be(first);
+        main.ReturnProfile.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Verifies that a profile whose data folder was deleted while its configuration stayed is still started, and the
+    /// window warns that its neighbours no longer know it.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Lost_Profile_Data_Is_Reported()
+    {
+        File.WriteAllText(_configPath, """{ "SyncBridge": { "NodeId": "ws-a", "DataRoot": "gone", "Chain": [ { "Name": "origin", "PeerNodeId": "origin-1", "PeerRole": "Origin", "Host": "10.0.0.1" } ] } }""");
+        _api.GetConfigAsync(Arg.Any<CancellationToken>()).Returns(TestData.Config(NodeRole.Workstation));
+        var main = Create(Substitute.For<IProfileSwitcher>());
+        main.ActiveProfile = new ProfileInfo("aaaa0001", "Main", ProfileColor.Blue, DateTimeOffset.UnixEpoch, _root);
+
+        await main.InitializeAsync();
+
+        main.ProfileNotice.Should().Be(TestTexts.Russian.Get("Profile.DataLost"));
+        main.HasProfileNotice.Should().BeTrue();
+        await _controller.Received(1).EnsureRunningAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Verifies that a new profile opened by a switch is offered a node identifier ending with its own identifier, not
+    /// with the identifier of the profile the switch came from: two profiles never introduce themselves as one node.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task New_Profile_Setup_Offers_Its_Own_Node_Id()
+    {
+        var catalog = new ProfileCatalog(new ProfileLayout(Path.Combine(_root, "config"), Path.Combine(_root, "data"), true), TimeProvider.System);
+        var main = catalog.Create("Main", ProfileColor.Blue);
+        File.WriteAllText(main.ConfigPath, """{ "SyncBridge": { "NodeId": "ws-main", "Role": "Workstation" } }""");
+        var made = catalog.Create("Work", ProfileColor.Green);
+        var current = main.ConfigPath;
+        _controller.ConfigPath.Returns(_ => current);
+        var switcher = Substitute.For<IProfileSwitcher>();
+        switcher.SwitchAsync(main, made, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                current = made.ConfigPath;
+                await call.Arg<Func<Task>>()();
+                return new ProfileSwitchResult(true, null);
+            });
+        var cards = new ProfilesViewModel(TestTexts.Russian, catalog, Substitute.For<IDialogService>(), Substitute.For<IProfileDeletion>(), _ => Task.CompletedTask);
+        var window = Create(switcher, cards);
+        window.ActiveProfile = main;
+
+        await window.SwitchProfileAsync(made);
+
+        window.IsSetupVisible.Should().BeTrue();
+        window.Setup.NodeId.Should().EndWith("-" + made.Id);
+        window.Setup.IsRoleLocked.Should().BeTrue();
+        window.ActiveProfile.Should().Be(made);
+    }
+
+    /// <summary>
+    /// Verifies that a switch that throws does not take the window down: it shows why and offers the way back.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Switch_That_Throws_Shows_The_Error()
+    {
+        var switcher = Substitute.For<IProfileSwitcher>();
+        var main = Create(switcher);
+        var first = new ProfileInfo("aaaa0001", "Main", ProfileColor.Blue, DateTimeOffset.UnixEpoch, _root);
+        var second = new ProfileInfo("aaaa0002", "Work", ProfileColor.Green, DateTimeOffset.UnixEpoch, Path.Combine(_root, "work"));
+        main.ActiveProfile = first;
+        switcher.SwitchAsync(first, second, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<ProfileSwitchResult>>(_ => throw new IOException("disk"));
+
+        var switching = () => main.SwitchProfileAsync(second);
+
+        await switching.Should().NotThrowAsync();
+        main.StartupError.Should().Contain("disk");
+        main.ReturnProfile.Should().Be(first);
+        main.IsSwitchingProfile.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies that a switch that changed nothing (the service runs outside the application) keeps the profile and says
+    /// why next to the cards.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Refused_Switch_Keeps_The_Profile()
+    {
+        var switcher = Substitute.For<IProfileSwitcher>();
+        var main = Create(switcher);
+        var first = new ProfileInfo("aaaa0001", "Main", ProfileColor.Blue, DateTimeOffset.UnixEpoch, _root);
+        var second = new ProfileInfo("aaaa0002", "Work", ProfileColor.Green, DateTimeOffset.UnixEpoch, Path.Combine(_root, "work"));
+        main.ActiveProfile = first;
+        main.ProfileNotice = "old";
+        switcher.SwitchAsync(first, second, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(new ProfileSwitchResult(false, "not ours", Changed: false));
+
+        await main.SwitchProfileAsync(second);
+
+        main.ActiveProfile.Should().Be(first);
+        main.AccentColor.Should().Be(ProfileColor.Blue);
+        main.StartupError.Should().Be("not ours");
+        main.ReturnProfile.Should().BeNull();
+        main.ProfileNotice.Should().Be("old", "the message is about the profile that stays");
+    }
+
+    /// <summary>
+    /// Verifies that a message about the profile the switch left (its data were lost, it replaced a missing one) is not
+    /// carried over to the profile the switch opened, whether that profile started or not.
+    /// </summary>
+    /// <param name="started">Whether the new profile started.</param>
+    /// <returns>A task representing the test.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Switch_Drops_The_Message_Of_The_Profile_It_Left(bool started)
+    {
+        var switcher = Substitute.For<IProfileSwitcher>();
+        var main = Create(switcher);
+        var first = new ProfileInfo("aaaa0001", "Main", ProfileColor.Blue, DateTimeOffset.UnixEpoch, _root);
+        var second = new ProfileInfo("aaaa0002", "Work", ProfileColor.Green, DateTimeOffset.UnixEpoch, Path.Combine(_root, "work"));
+        main.ActiveProfile = first;
+        main.ProfileNotice = TestTexts.Russian.Get("Profile.DataLost");
+        switcher.SwitchAsync(first, second, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                if (!started)
+                {
+                    return new ProfileSwitchResult(false, "boom");
+                }
+
+                await call.Arg<Func<Task>>()();
+                return new ProfileSwitchResult(true, null);
+            });
+
+        await main.SwitchProfileAsync(second);
+
+        main.ActiveProfile.Should().Be(second);
+        main.ProfileNotice.Should().BeNull();
+        main.HasProfileNotice.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies that the reason the role is locked follows a change of the language: the page tells that its texts changed,
+    /// all at once or this one.
+    /// </summary>
+    [Fact]
+    public void Role_Lock_Reason_Follows_The_Language()
+    {
+        var localizer = new Localizer(LanguageCatalog.LoadEmbedded(), "ru");
+        var main = Create(localizer: localizer);
+        main.RoleAndNodes.LockRole(true);
+        using var monitor = main.RoleAndNodes.Monitor();
+
+        localizer.SetLanguage("en");
+
+        main.RoleAndNodes.RoleLockedReason.Should().Be(TestTexts.English.Get("Profile.RoleLocked"));
+        monitor.Should().Raise(nameof(INotifyPropertyChanged.PropertyChanged))
+            .WithArgs<PropertyChangedEventArgs>(args => string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(RoleAndNodesViewModel.RoleLockedReason));
     }
 
     /// <summary>
@@ -456,11 +670,16 @@ public sealed class MainViewModelTests : IDisposable
     /// Creates the view model under test.
     /// </summary>
     /// <returns>The view model.</returns>
-    private MainViewModel Create()
+    /// <param name="profiles">Switches the Workstation profiles, or <see langword="null"/> without profiles.</param>
+    /// <param name="cards">The cards of the profiles, or <see langword="null"/> without them.</param>
+    /// <param name="localizer">The texts of the window and of its pages; <see langword="null"/> takes the Russian ones of the
+    /// tests.</param>
+    private MainViewModel Create(IProfileSwitcher? profiles = null, ProfilesViewModel? cards = null, ILocalizer? localizer = null)
     {
         var dialogs = Substitute.For<IDialogService>();
+        var texts = localizer ?? TestTexts.Russian;
         return new MainViewModel(
-            TestTexts.Russian,
+            texts,
             _api,
             _events,
             new ImmediateUiDispatcher(),
@@ -468,12 +687,14 @@ public sealed class MainViewModelTests : IDisposable
             _controller,
             new SetupViewModel(TestTexts.Russian, _configPath, dialogs),
             new OverviewViewModel(TestTexts.Russian, _api),
-            new RoleAndNodesViewModel(TestTexts.Russian, _api, dialogs),
+            new RoleAndNodesViewModel(texts, _api, dialogs),
             new SyncViewModel(TestTexts.Russian, _api, dialogs),
             new TunnelViewModel(TestTexts.Russian, _api),
             new DiagnosticsViewModel(TestTexts.Russian, _api, dialogs),
             new BranchViewModel(TestTexts.Russian, _api, dialogs),
             new LogsViewModel(TestTexts.Russian, _api, dialogs),
-            new SettingsViewModel(TestTexts.Russian, new LanguageViewModel(TestTexts.Russian, new FakeLanguageService()), _api, dialogs));
+            new SettingsViewModel(TestTexts.Russian, new LanguageViewModel(TestTexts.Russian, new FakeLanguageService()), _api, dialogs),
+            profileSwitcher: profiles,
+            profiles: cards);
     }
 }

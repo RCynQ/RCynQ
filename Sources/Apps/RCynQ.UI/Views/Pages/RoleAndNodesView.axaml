@@ -12,7 +12,10 @@
 
         <StackPanel>
           <TextBlock Classes="field-label" Text="{loc:Loc Field.NodeRole}" />
-          <ComboBox ItemsSource="{Binding Roles}" SelectedItem="{Binding SelectedRole}" />
+          <ComboBox ItemsSource="{Binding Roles}" SelectedItem="{Binding SelectedRole}"
+                    IsEnabled="{Binding IsRoleEditable}"
+                    ToolTip.Tip="{Binding RoleLockedReason}"
+                    ToolTip.ShowOnDisabled="True" />
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsPathVisible}">

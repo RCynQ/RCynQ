@@ -12,6 +12,7 @@ using RCynQ.Core.Patches;
 using RCynQ.Core.State;
 using RCynQ.Git.Commands;
 using RCynQ.Git.Processes;
+using RCynQ.Sync.Tests.Fakes;
 using RCynQ.Sync.Tests.Fixtures;
 
 namespace RCynQ.Sync.Tests;
@@ -287,11 +288,26 @@ public sealed class PatchServiceTests : IDisposable
         (await service.SendAsync()).Sent.Should().BeTrue();
         SyncFixture.Write(_fixture.WorkstationWork, "new.txt", "created\n");
 
+        // The service of the fixture keeps no history of its own (both nodes share one store of patches), so the way the
+        // version went is not known there.
         var state = await service.GetStateAsync();
         state.PendingChanges.Select(change => change.Path).Should().Equal("new.txt");
         state.ChangedFiles.Should().Equal(
-            new ChangedFile(ChangeKind.Modified, "a.txt", true),
+            new ChangedFile(ChangeKind.Modified, "a.txt", true, PeerVersion: PeerVersionKind.Unknown),
             new ChangedFile(ChangeKind.Added, "new.txt", false));
+
+        // With the history of the Workstation the delivered file says that it was sent.
+        var history = new InMemoryPatchRepository();
+        var now = DateTimeOffset.UtcNow;
+        await history.UpsertAsync(new PatchMetadata(
+            Guid.NewGuid(), PatchDirection.Outgoing, _fixture.WorkstationNode.Id, _fixture.OriginNode.Id, now, "base", "incoming",
+            PatchStatus.Applied, now, [new FileChange(ChangeKind.Modified, "a.txt", new string('a', 64), 3, false)])
+        {
+            Repository = _fixture.WorkstationPaths.Repository is { IsBound: true } repository ? repository.Name : null
+        });
+        var marked = await _fixture.CreateTracker(_fixture.WorkstationNode, history).CaptureAsync();
+        marked.ChangedFiles.Single(file => file.Path == "a.txt").PeerVersion.Should().Be(PeerVersionKind.Sent);
+        marked.ChangedFiles.Single(file => file.Path == "new.txt").PeerVersion.Should().Be(PeerVersionKind.None);
     }
 
     /// <summary>

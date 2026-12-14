@@ -81,6 +81,47 @@ public sealed class ConfigLocationsTests : IDisposable
         ConfigLocations.UserConfigPath.Should().EndWith(Path.Combine("RCynQ", SyncBridgeOptions.DEFAULT_FILE_NAME));
     }
 
+    /// <summary>
+    /// Verifies that a configuration chosen explicitly (option, variable, file in the current folder) turns the profiles
+    /// off, so everything works as before.
+    /// </summary>
+    [Fact]
+    public void Explicit_Configuration_Has_No_Profiles()
+    {
+        var user = Path.Combine(_root, "user", SyncBridgeOptions.DEFAULT_FILE_NAME);
+        Func<string, string?> noEnvironment = _ => null;
+        Func<string?> notPortable = () => null;
+
+        ConfigLocations.ResolveProfileLayout("explicit.json", noEnvironment, _root, user, notPortable).Should().BeNull();
+        ConfigLocations.ResolveProfileLayout(null, name => name == ConfigLocations.ENVIRONMENT_VARIABLE ? "env.json" : null, _root, user, notPortable).Should().BeNull();
+
+        File.WriteAllText(Path.Combine(_root, SyncBridgeOptions.DEFAULT_FILE_NAME), "{}");
+        ConfigLocations.ResolveProfileLayout(null, noEnvironment, _root, user, notPortable).Should().BeNull();
+    }
+
+    /// <summary>
+    /// Verifies the folders of the profiles in a portable installation and in the user profile.
+    /// </summary>
+    [Fact]
+    public void Profile_Layout_Follows_The_Installation()
+    {
+        var user = Path.Combine(_root, "user", SyncBridgeOptions.DEFAULT_FILE_NAME);
+        var install = Path.Combine(_root, "install");
+
+        var portable = ConfigLocations.ResolveProfileLayout(null, _ => null, _root, user, () => install)!;
+        portable.ConfigRoot.Should().Be(Path.Combine(install, "config"));
+        portable.DataBase.Should().Be(Path.Combine(install, "data"));
+        portable.IsPortable.Should().BeTrue();
+        portable.ProfilesDirectory.Should().Be(Path.Combine(install, "config", "profiles"));
+        portable.SettingsPath.Should().Be(Path.Combine(install, "config", "ui-settings.json"));
+        portable.LegacyConfigPath.Should().Be(Path.Combine(install, "config", SyncBridgeOptions.DEFAULT_FILE_NAME));
+
+        var installed = ConfigLocations.ResolveProfileLayout(null, _ => null, _root, user, () => null)!;
+        installed.ConfigRoot.Should().Be(Path.Combine(_root, "user"));
+        installed.DataBase.Should().EndWith("RCynQ");
+        installed.IsPortable.Should().BeFalse();
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

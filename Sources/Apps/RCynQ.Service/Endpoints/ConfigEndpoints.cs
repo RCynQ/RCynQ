@@ -144,7 +144,7 @@ public static class ConfigEndpoints
     {
         try
         {
-            var result = await access.RevokeAsync(cancellationToken);
+            var result = await access.RevokeAsync(cancellationToken: cancellationToken);
             loggers.CreateLogger(typeof(ConfigEndpoints)).LogInformation(
                 "Access of the neighbours revoked through the local API: {Removed} line(s) removed from {File}; administrator rights needed: {NeedsElevation}.",
                 result.Removed, result.FilePath, result.NeedsElevation);

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using NSubstitute;
+using RCynQ.Core.Config;
 using RCynQ.Core.Enums;
 using RCynQ.UI.Services.Configuration;
 using RCynQ.UI.Services.Dialogs;
@@ -28,6 +29,29 @@ public sealed class SetupViewModelTests : IDisposable
     [InlineData("Ноутбук", "node")]
     public void Default_Node_Id_Is_Valid(string machineName, string expected)
         => SetupViewModel.DefaultNodeId(machineName).Should().Be(expected);
+
+    /// <summary>
+    /// Verifies the setup of a further Workstation profile: its node identifier differs from the other profiles of the
+    /// computer and the role is fixed, since only a Workstation has profiles.
+    /// </summary>
+    [Fact]
+    public void Further_Profile_Gets_Own_Node_And_Fixed_Role()
+    {
+        var setup = new SetupViewModel(TestTexts.Russian, Path.Combine(_root, "syncbridge.json"), Substitute.For<IDialogService>());
+
+        setup.UseProfile("aaaa0002", roleLocked: true);
+        setup.Load(new SyncBridgeOptions { Role = NodeRole.Relay }, null);
+
+        setup.NodeId.Should().Be(SetupViewModel.DefaultNodeId(Environment.MachineName) + "-aaaa0002");
+        setup.IsRoleLocked.Should().BeTrue();
+        setup.SelectedRole.Should().Be(NodeRole.Workstation);
+
+        setup.UseProfile(null, roleLocked: false);
+        setup.Load(null, null);
+
+        setup.NodeId.Should().Be(SetupViewModel.DefaultNodeId(Environment.MachineName));
+        setup.IsRoleLocked.Should().BeFalse();
+    }
 
     /// <summary>
     /// Verifies that saving keeps the chain and other settings and switches the role-specific path.

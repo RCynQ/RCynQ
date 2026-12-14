@@ -17,7 +17,7 @@ Full design: `Docs/En/Architecture.md`; setup from scratch: `Docs/En/SetupGuide.
 
 | Folder | Owns |
 |---|---|
-| `Core/RCynQ.Core` | contracts, `SyncBridgeOptions` (`syncbridge.json`), `ConfigLocations` (portable `rcynq.portable`), API records (`Api/`), events, `Enums/` |
+| `Core/RCynQ.Core` | contracts, `SyncBridgeOptions` (`syncbridge.json`), `ConfigLocations` (portable `rcynq.portable`, profile layout), Workstation profiles (`Config/Profiles`: `ProfileCatalog`), API records (`Api/`), events, `Enums/` |
 | `Core/RCynQ.Localization` | language packs (`Languages/<code>.json`), `ILocalizer`, `Localizer` |
 | `Core/RCynQ.Core.Data*` | EF Core (`RCynQDbContext`) + FluentMigrator SQL migrations (SQLite) |
 | `Infrastructure/RCynQ.Git` | Git commands, bundles, manifests, patch building |
@@ -53,7 +53,13 @@ Dependencies point inwards; Core depends on nothing app-level.
   the Relays and passes them as SSH jump hosts.
 - **Routes:** several addresses of one node; checked every 15 s, lowest priority that answers wins, a pinned route
   wins always. A link with one address has no routes and is never touched.
-- **Portable data:** `config/` and `data/` next to the program when `rcynq.portable` is there; otherwise the profile.
+- **Portable data:** `config/` and `data/` next to the program when `rcynq.portable` is there; otherwise the user profile.
+- **Workstation profiles:** several "jobs" on one Workstation, each a `config/profiles/<id>/` (`profile.json` +
+  `syncbridge.json` with an explicit `DataRoot`; further profiles get `data/profiles/<id>`). Only the active one
+  (`ActiveProfile` in `config/ui-settings.json`) runs: the UI switch restarts the service with its `--config`. The
+  role belongs to the program (locked with 2+ profiles). The CLI takes `--profile`; an explicit `--config` or
+  `RCYNQ_CONFIG` turns the profiles off. Health answers `nodeId`, so the service of another profile on the shared port
+  is not taken for ours.
 
 The general rules (time, schema, texts, dependencies, git) are in `AGENTS.md`.
 

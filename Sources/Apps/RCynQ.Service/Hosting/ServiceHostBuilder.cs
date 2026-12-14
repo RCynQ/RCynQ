@@ -96,7 +96,7 @@ public static class ServiceHostBuilder
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
         var localizer = CreateLocalizer(args);
-        var configPath = ConfigurationFileEditor.ResolvePath(GetArgument(args, "--config"));
+        var configPath = ConfigurationFileEditor.ResolvePath(GetArgument(args, "--config"), localizer);
 
         // Before anything reads the file: a node updated from an earlier version starts without a new setup.
         ConfigurationFileMigrator.Migrate(configPath);

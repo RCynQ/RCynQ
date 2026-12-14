@@ -264,18 +264,30 @@ Ligne de commande : `rcynq patch list`, `rcynq patch resolve <id> --policy KeepL
 
 **Fermer la fenêtre.** Sous Windows et macOS, fermer la fenêtre ne fait que la masquer : le nœud continue de fonctionner, et l'icône RCynQ de la zone de notification (de la barre des menus sous macOS) rouvre la fenêtre. **Quitter** dans le menu de l'icône ferme RCynQ avec son service. Relancer RCynQ pendant qu'il tourne affiche la même fenêtre. **Réglages → Fenêtre** désactive ce comportement. Sous Linux, il est désactivé tant que vous ne l'activez pas : l'icône n'apparaît que sur un bureau qui affiche les icônes de la zone de notification (sous GNOME, avec l'extension AppIndicator).
 
-**Changer de rôle.** **Rôle et nœuds → Rôle du nœud** change le rôle et le chemin du nœud ; le service redémarre avec eux.
+**Changer de rôle.** **Rôle et nœuds → Rôle du nœud** change le rôle et le chemin du nœud ; le service redémarre avec eux. Avec deux profils de Workstation ou plus, le rôle ne peut pas changer : supprimez d'abord les profils en trop.
 
 **Repartir de zéro.** **Réglages → Zone de danger → Supprimer les données du nœud…** supprime la configuration, les clés, la base de données, les patchs, l'historique et les journaux du nœud, ainsi que ses lignes dans `authorized_keys`, dès que vous saisissez l'identifiant du nœud. Les dépôts, les réglages de l'application, le serveur SSH et la règle de pare-feu sont conservés. La configuration initiale s'ouvre ensuite, où n'importe quel rôle peut être choisi. Les voisins connaissent toujours l'ancien nœud : supprimez-y sa liaison et reconnectez-vous.
 
 En ligne de commande, RCynQ fermé : `rcynq node reset`. La commande montre ce qui est supprimé et ce qui reste, et demande l'identifiant du nœud ; `--confirm <node-id>` le donne d'avance, pour les scripts.
+
+## 16. Plusieurs travaux : profils de Workstation
+
+Une Workstation peut travailler pour plusieurs travaux, chacun avec son propre Origin. Les cartes en haut de **Vue d'ensemble** sont les profils ; l'actif est entouré de sa couleur.
+
+- **Nouveau profil :** la carte **+**. Donnez-lui un nom et une couleur. RCynQ passe à ce profil et ouvre sa configuration initiale : le rôle reste Workstation, et l'identifiant de nœud proposé se termine par l'identifiant du profil, pour que les Origin distinguent les profils. Connectez-le ensuite comme aux sections 3 à 6 ou avec une invitation. Tant que la configuration n'est pas terminée, le bouton en haut à gauche revient au profil précédent.
+- **Changer :** cliquez sur une carte. RCynQ attend la fin d'un envoi, d'une réception ou d'un Pull, arrête le service du profil actif et démarre celui de l'autre. Seul le profil actif fonctionne ; un profil en sommeil ne perd rien, car la Workstation interroge elle-même son Origin.
+- **Modifier :** clic droit sur une carte → **Modifier** : nom et couleur.
+- **Supprimer :** clic droit sur une carte → **Supprimer**, puis saisissez le nom du profil. Ses liaisons, la liste des dépôts, les clés, la base de données et ses lignes dans `authorized_keys` disparaissent, sauf celles dont un autre profil a encore besoin ; les copies de travail restent. Le profil actif et le seul profil ne peuvent pas être supprimés. L'Origin et les Relay du profil connaissent toujours sa clé : retirez-le aussi chez eux.
+- **Rôle :** avec deux profils ou plus, le rôle ne peut pas changer.
+- **Ligne de commande :** `rcynq` travaille avec le profil actif ; `--profile <nom ou id>` en choisit un autre, par exemple `rcynq status --profile Travail`. `rcynq node reset --profile <nom>` supprime un profil inactif avec son nœud. `--profile` ne peut pas être combiné avec `--config` ou `RCYNQ_CONFIG`.
+- **Les invitations** n'atteignent un profil que tant qu'il est actif.
 
 ## Mise à jour depuis une version antérieure
 
 Les versions antérieures appelaient les rôles Source, Mediator et Dest. Ils s'appellent désormais Workstation, Relay et Origin.
 
 1. Mettez à jour **tous** les nœuds en même temps : l'ancienne et la nouvelle version ne se comprennent pas.
-2. Lancez chaque nœud. Sa configuration est convertie toute seule ; le fichier précédent est conservé sous le nom `syncbridge.json.bak`.
+2. Lancez chaque nœud. Sa configuration est convertie toute seule ; le fichier précédent est conservé sous le nom `syncbridge.json.bak`. Elle passe dans le profil « Principal » ; ses données restent où elles sont. Les chemins relatifs qu'elle contient sont réécrits pour désigner les mêmes fichiers ; si `syncbridge.json.bak` existe déjà, la copie s'appelle `syncbridge.json.1.bak`.
 3. Sur les nœuds dotés d'un serveur SSH, cliquez une fois sur **Rôle et nœuds → Autoriser les connexions des nœuds**. Cela réécrit les anciennes lignes de clés, qui autorisaient plus que nécessaire aujourd'hui.
 
 ## Si quelque chose ne marche pas

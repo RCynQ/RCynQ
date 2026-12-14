@@ -1,0 +1,62 @@
+<dialogs:DialogWindow xmlns="https://github.com/avaloniaui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:loc="using:RCynQ.UI.Localization"
+                     xmlns:dialogs="using:RCynQ.UI.Views.Dialogs"
+                     xmlns:vm="using:RCynQ.UI.ViewModels.Dialogs"
+                     xmlns:profiles="using:RCynQ.UI.ViewModels.Profiles"
+                     x:Class="RCynQ.UI.Views.Dialogs.ProfileEditDialog"
+                     x:DataType="vm:ProfileEditDialogViewModel"
+                     Title="{Binding Title}"
+                     Width="460" SizeToContent="Height" CanResize="False"
+                     WindowStartupLocation="CenterOwner">
+  <dialogs:DialogWindow.Styles>
+    <Style Selector="ListBox.swatches ListBoxItem">
+      <Setter Property="Padding" Value="3" />
+      <Setter Property="CornerRadius" Value="15" />
+    </Style>
+    <Style Selector="ListBox.swatches ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource HoverBackgroundBrush}" />
+    </Style>
+  </dialogs:DialogWindow.Styles>
+  <StackPanel Margin="22" Spacing="14">
+    <TextBlock Classes="page-title" Text="{Binding Title}" />
+
+    <StackPanel Spacing="6">
+      <TextBlock Classes="field-label" Text="{loc:Loc Profile.Edit.Name}" />
+      <TextBox Text="{Binding Name}" MaxLength="60" />
+      <TextBlock Classes="danger" FontSize="12" TextWrapping="Wrap" Text="{Binding Error}" IsVisible="{Binding !CanSave}" />
+    </StackPanel>
+
+    <StackPanel Spacing="6">
+      <TextBlock Classes="field-label" Text="{loc:Loc Profile.Edit.Color}" />
+      <ListBox Classes="swatches" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedChoice}" Background="Transparent">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" Spacing="6" />
+          </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="profiles:ProfileColorChoice">
+            <Ellipse Width="22" Height="22" Fill="{Binding Brush}"
+                     ToolTip.Tip="{Binding Name}" AutomationProperties.Name="{Binding Name}" />
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </StackPanel>
+
+    <!-- What the profile is bound to: set up on the other tabs, shown here for reading. -->
+    <StackPanel Spacing="2" IsVisible="{Binding HasNodeId}">
+      <TextBlock Classes="field-label" Text="{loc:Loc Overview.Node}" />
+      <SelectableTextBlock Classes="mono" Text="{Binding NodeId}" />
+    </StackPanel>
+    <StackPanel Spacing="2" IsVisible="{Binding HasDataFolder}">
+      <TextBlock Classes="field-label" Text="{loc:Loc Profile.Edit.DataFolder}" />
+      <SelectableTextBlock Classes="muted mono" FontSize="12" TextWrapping="Wrap" Text="{Binding DataFolder}" />
+    </StackPanel>
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+      <Button Classes="outline" Content="{loc:Loc Common.Cancel}" IsCancel="True" Command="{Binding CancelCommand}" />
+      <Button Classes="accent" Content="{loc:Loc Common.Save}" IsDefault="True" Command="{Binding SaveCommand}" />
+    </StackPanel>
+  </StackPanel>
+</dialogs:DialogWindow>

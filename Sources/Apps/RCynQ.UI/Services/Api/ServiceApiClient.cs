@@ -243,6 +243,24 @@ public sealed class ServiceApiClient : IServiceApiClient, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<HealthResponse?> GetHealthAsync(CancellationToken cancellationToken = default)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            using var response = await _http.GetAsync(ApiRoutes.HEALTH, timeout.Token).ConfigureAwait(false);
+            return response.IsSuccessStatusCode
+                ? await response.Content.ReadFromJsonAsync<HealthResponse>(_json, timeout.Token).ConfigureAwait(false)
+                : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
     public async Task ShutdownServiceAsync(CancellationToken cancellationToken = default)
     {
         using var response = await _http.PostAsync(ApiRoutes.SERVICE_SHUTDOWN, null, cancellationToken).ConfigureAwait(false);

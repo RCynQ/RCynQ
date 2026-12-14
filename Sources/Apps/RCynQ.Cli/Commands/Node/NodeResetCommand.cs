@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CliFx;
 using CliFx.Attributes;
 using CliFx.Exceptions;
@@ -8,7 +9,9 @@ using RCynQ.Cli.Services;
 using RCynQ.Core.Abstractions.Storage;
 using RCynQ.Core.Api;
 using RCynQ.Core.Config;
+using RCynQ.Core.Config.Profiles;
 using RCynQ.Core.Exceptions;
+using RCynQ.Core.IO;
 using RCynQ.Localization;
 using RCynQ.Sync.Configuration;
 using RCynQ.Sync.Configuration.Access;
@@ -39,6 +42,9 @@ public sealed class NodeResetCommand : ICommand
     /// <summary>The localizer of the messages.</summary>
     private readonly ILocalizer _localizer;
 
+    /// <summary>Finds the configuration of the command and the other Workstation profiles.</summary>
+    private readonly IConfigPathResolver _paths;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="NodeResetCommand"/> class.
     /// </summary>
@@ -46,12 +52,14 @@ public sealed class NodeResetCommand : ICommand
     /// <param name="eraser">Removes the configuration and the data.</param>
     /// <param name="service">Tells whether the service of the node runs.</param>
     /// <param name="localizer">The localizer of the messages.</param>
-    public NodeResetCommand(INodeContextFactory contexts, INodeDataEraser eraser, ILocalServiceProbe service, ILocalizer localizer)
+    /// <param name="paths">Finds the configuration of the command and the other Workstation profiles.</param>
+    public NodeResetCommand(INodeContextFactory contexts, INodeDataEraser eraser, ILocalServiceProbe service, ILocalizer localizer, IConfigPathResolver paths)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _eraser = eraser ?? throw new ArgumentNullException(nameof(eraser));
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
+        _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     }
 
     /// <summary>
@@ -59,6 +67,12 @@ public sealed class NodeResetCommand : ICommand
     /// </summary>
     [CommandOption("config", 'c', Description = "Path of syncbridge.json (default: RCYNQ_CONFIG or ./syncbridge.json).")]
     public string? ConfigPath { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Workstation profile to reset; the profile is deleted with its node.
+    /// </summary>
+    [CommandOption("profile", 'p', Description = "Name or id of the Workstation profile (default: the active profile). An inactive profile is deleted with its node.")]
+    public string? Profile { get; set; }
 
     /// <summary>
     /// Gets or sets the node identifier given to confirm the reset without a question, for scripts.
@@ -71,10 +85,11 @@ public sealed class NodeResetCommand : ICommand
     {
         var cancellationToken = console.RegisterCancellationHandler();
 
-        var path = ConfigurationFileEditor.ResolvePath(ConfigPath);
+        string path;
         SyncBridgeOptions options;
         try
         {
+            path = _paths.Resolve(ConfigPath, Profile);
             options = await ConfigurationFileEditor.LoadAsync(path, cancellationToken);
         }
         catch (SyncBridgeException ex)
@@ -85,8 +100,9 @@ public sealed class NodeResetCommand : ICommand
         var plan = _eraser.Plan(options, path, ConfigLocations.FindPortableRoot());
         var word = string.IsNullOrWhiteSpace(plan.NodeId) ? FALLBACK_CONFIRMATION : plan.NodeId;
 
-        // The service holds the database open and would write it again: it has to end first.
-        if (await _service.IsRunningAsync(options.ListenPort, cancellationToken))
+        // The service holds the database open and would write it again: it has to end first. The service of another
+        // Workstation profile on the same port works on other data and does not matter.
+        if (await _service.IsRunningAsync(options.ListenPort, plan.NodeId, cancellationToken))
         {
             throw new CommandException(_localizer.Format("Cli.Reset.ServiceRunning", options.ListenPort), 1);
         }
@@ -94,7 +110,8 @@ public sealed class NodeResetCommand : ICommand
         await console.Output.WriteAsync(Describe(plan, options));
         await ConfirmAsync(console, word);
 
-        await console.Output.WriteLineAsync(await RevokeAccessAsync(cancellationToken));
+        var profile = ConfigPath is null ? FindProfile(path) : null;
+        await console.Output.WriteLineAsync(await RevokeAccessAsync(path, profile, cancellationToken));
         var report = _eraser.Erase(plan);
         if (!report.IsComplete)
         {
@@ -103,8 +120,30 @@ public sealed class NodeResetCommand : ICommand
                 1);
         }
 
+        // An inactive profile goes with its node; the active one stays and opens the first setup next time.
+        if (profile is not null && _paths.Catalog is { } catalog && !string.Equals(catalog.ActiveId, profile.Id, StringComparison.Ordinal))
+        {
+            try
+            {
+                catalog.Remove(profile.Id);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The node is gone already: only the folder is left, and the user has to know which one.
+                throw new CommandException(_localizer.Format("Cli.Reset.FolderLeft", word, profile.Directory, _localizer.Describe(ex)), 1);
+            }
+        }
+
         await console.Output.WriteLineAsync(_localizer.Format("Cli.Reset.Done", word, report.Removed));
     }
+
+    /// <summary>
+    /// Finds the Workstation profile a configuration belongs to.
+    /// </summary>
+    /// <param name="path">The full path of the configuration.</param>
+    /// <returns>The profile, or <see langword="null"/> without profiles.</returns>
+    private ProfileInfo? FindProfile(string path)
+        => _paths.Catalog?.List().FirstOrDefault(candidate => FilePaths.Same(candidate.ConfigPath, path));
 
     /// <summary>
     /// Words what the reset removes and what stays.
@@ -158,21 +197,25 @@ public sealed class NodeResetCommand : ICommand
 
     /// <summary>
     /// Takes the lines of the node out of the local <c>authorized_keys</c>. A node whose configuration or database cannot
-    /// be opened is still reset: the reset is also the way out of such a state.
+    /// be opened is still reset: the reset is also the way out of such a state. The keys another Workstation profile
+    /// knows keep their lines; when the keys of another profile cannot be read, no line is removed at all.
     /// </summary>
+    /// <param name="path">The configuration of the node.</param>
+    /// <param name="profile">The profile of the node, or <see langword="null"/> without profiles.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The line that tells what became of the lines.</returns>
-    private async Task<string> RevokeAccessAsync(CancellationToken cancellationToken)
+    private async Task<string> RevokeAccessAsync(string path, ProfileInfo? profile, CancellationToken cancellationToken)
     {
         AccessRevocationResult result;
         try
         {
-            await using (var context = await _contexts.CreateAsync(ConfigPath, cancellationToken))
+            var keep = profile is null ? null : await CollectKeysOfOtherProfilesAsync(profile, cancellationToken);
+            await using (var context = await _contexts.CreateAsync(path, null, cancellationToken))
             {
-                result = await context.Get<PeerAccessService>().RevokeAsync(cancellationToken);
+                result = await context.Get<PeerAccessService>().RevokeAsync(keep, cancellationToken);
             }
         }
-        catch (Exception ex) when (ex is CommandException or SyncBridgeException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is CommandException or SyncBridgeException or InvalidOperationException or IOException or UnauthorizedAccessException or DbException)
         {
             return _localizer.Format("Reset.AccessFailed", ex is CommandException command ? command.Message : _localizer.Describe(ex));
         }
@@ -185,5 +228,38 @@ public sealed class NodeResetCommand : ICommand
         return result.NeedsElevation
             ? _localizer.Format("Reset.AccessNeedsAdmin", result.FilePath)
             : _localizer.Format("Reset.AccessRemoved", result.Removed, result.FilePath);
+    }
+
+    /// <summary>
+    /// Collects the keys the other Workstation profiles of this computer wrote into <c>authorized_keys</c>: two profiles
+    /// connected to the same node share its key, and its line has to stay for the other one. A profile that is not set
+    /// up or has no database yet has written no key.
+    /// </summary>
+    /// <param name="profile">The profile being reset.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The blobs of the keys to keep.</returns>
+    private async Task<IReadOnlySet<string>> CollectKeysOfOtherProfilesAsync(ProfileInfo profile, CancellationToken cancellationToken)
+    {
+        var keep = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var other in _paths.Catalog!.List().Where(candidate => candidate.Id != profile.Id))
+        {
+            if (!File.Exists(other.ConfigPath))
+            {
+                continue;
+            }
+
+            var options = await ConfigurationFileEditor.LoadAsync(other.ConfigPath, cancellationToken);
+            var database = AppDataPaths.FromRoot(ConfigLocations.ResolveDataRoot(options, other.ConfigPath, ConfigLocations.FindPortableRoot())).DatabasePath;
+            if (string.IsNullOrWhiteSpace(options.NodeId) || !File.Exists(database))
+            {
+                continue;
+            }
+
+            // The other profile may be the running one: its database is only read, never migrated or written.
+            await using var context = await _contexts.OpenReadOnlyAsync(other.ConfigPath, cancellationToken);
+            keep.UnionWith(await context.Get<PeerAccessService>().CollectKeyBlobsAsync(cancellationToken));
+        }
+
+        return keep;
     }
 }

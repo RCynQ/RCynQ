@@ -1,5 +1,6 @@
 using CliFx.Exceptions;
 using Microsoft.Extensions.DependencyInjection;
+using RCynQ.Cli.Services;
 using RCynQ.Core.Abstractions.Repositories;
 using RCynQ.Core.Abstractions.Storage;
 using RCynQ.Core.Config;
@@ -29,19 +30,65 @@ public sealed class NodeContextFactory : INodeContextFactory
     /// <summary>The localizer of the messages.</summary>
     private readonly ILocalizer _localizer;
 
+    /// <summary>Finds the configuration of a command.</summary>
+    private readonly IConfigPathResolver _paths;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="NodeContextFactory"/> class.
     /// </summary>
     /// <param name="localizer">The localizer of the messages.</param>
-    public NodeContextFactory(ILocalizer localizer)
+    /// <param name="paths">Finds the configuration of a command.</param>
+    public NodeContextFactory(ILocalizer localizer, IConfigPathResolver paths)
     {
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
+        _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     }
 
     /// <inheritdoc />
-    public async Task<NodeContext> CreateAsync(string? configPath, CancellationToken cancellationToken)
+    public async Task<NodeContext> CreateAsync(string? configPath, string? profile, CancellationToken cancellationToken)
     {
-        var path = ConfigurationFileEditor.ResolvePath(configPath);
+        string path;
+        try
+        {
+            path = _paths.Resolve(configPath, profile);
+        }
+        catch (SyncBridgeException ex)
+        {
+            throw new CommandException(_localizer.Describe(ex), 2);
+        }
+
+        var (provider, options, node) = await BuildAsync(path, cancellationToken);
+        var paths = provider.GetRequiredService<IAppDataFactory>().Create();
+        if (options.AutoMigrate)
+        {
+            SqliteDatabaseMigrator.MigrateUp(paths.ConnectionString);
+        }
+
+        await provider.GetRequiredService<INodeRepository>().UpsertAsync(node, cancellationToken);
+        await provider.GetRequiredService<ConfiguredLinkStore>().SeedAsync(options, cancellationToken);
+
+        return new NodeContext(provider, options, path);
+    }
+
+    /// <inheritdoc />
+    public async Task<NodeContext> OpenReadOnlyAsync(string configPath, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
+
+        var path = Path.GetFullPath(configPath);
+        var (provider, options, _) = await BuildAsync(path, cancellationToken);
+        return new NodeContext(provider, options, path);
+    }
+
+    /// <summary>
+    /// Loads and validates a configuration and builds the services of its node, without touching its database.
+    /// </summary>
+    /// <param name="path">The full path of the configuration.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The services, the options and the node.</returns>
+    /// <exception cref="CommandException">The configuration is missing or invalid.</exception>
+    private async Task<(ServiceProvider Provider, SyncBridgeOptions Options, NodeConfig Node)> BuildAsync(string path, CancellationToken cancellationToken)
+    {
         SyncBridgeOptions options;
         try
         {
@@ -80,16 +127,6 @@ public sealed class NodeContextFactory : INodeContextFactory
             .AddRCynQDiagnostics()
             .AddCliCommandServices();
 
-        var provider = services.BuildServiceProvider();
-        var paths = provider.GetRequiredService<IAppDataFactory>().Create();
-        if (options.AutoMigrate)
-        {
-            SqliteDatabaseMigrator.MigrateUp(paths.ConnectionString);
-        }
-
-        await provider.GetRequiredService<INodeRepository>().UpsertAsync(node, cancellationToken);
-        await provider.GetRequiredService<ConfiguredLinkStore>().SeedAsync(options, cancellationToken);
-
-        return new NodeContext(provider, options, path);
+        return (services.BuildServiceProvider(), options, node);
     }
 }

@@ -14,6 +14,8 @@ Ein Programm erfüllt drei Rollen; die Rolle wird in der Konfiguration gewählt.
 
 Eine Kette ist `Workstation → Relay(s) → Origin`. Ohne Relay verbinden sich die beiden Enden direkt.
 
+**Workstation-Profile.** Eine Workstation kann für mehrere Aufträge arbeiten, jeder mit eigenem Origin, eigenen Relays, Routen, Repositorys, Schlüsseln und eigenem Verlauf. Ein Profil ist eine Knotenkonfiguration mit eigenem Datenordner. Es läuft nur das aktive Profil: Ein Wechsel beendet den Dienst des einen Profils und startet ihn mit der Konfiguration des anderen. Die Rolle gehört dem Programm: Bei zwei oder mehr Profilen bleibt sie Workstation. Die Befehlszeile arbeitet mit dem aktiven Profil, `--profile <Name oder ID>` wählt ein anderes, und ein ausdrückliches `--config` oder `RCYNQ_CONFIG` schaltet die Profile ab.
+
 ## Regel: das Repository auf Origin wird nur gelesen
 
 - RCynQ pusht nie und legt in einem Git-Repository auf Origin keinen eigenen Commit, kein Remote, keine Einstellung und keine Referenz an; den Index aktualisiert es nicht (Git läuft mit `GIT_OPTIONAL_LOCKS=0`).
@@ -102,8 +104,13 @@ Der einladende Knoten prüft das Ticket, verbraucht es in einem Schritt, importi
 
 ```
 <Programmordner>/
-  config/syncbridge.json     Einstellungen des Knotens, Verbindungen, Repositories
+  config/
+    ui-settings.json         Einstellungen der Anwendung: Sprache, Fenster, aktives Profil
+    profiles/<id>/
+      profile.json           Name, Farbe und Erstellungszeit des Profils
+      syncbridge.json        Einstellungen des Knotens, Verbindungen, Repositorys
   data/
+    profiles/<id>/           Daten eines weiteren Profils, aufgebaut wie unten
     rcynq.db                 SQLite: Gegenstellen, Verbindungen, Patches, Verlauf, verschlüsselte Geheimnisse (Signaturschlüssel)
     keys/                    SSH-Schlüssel, TLS-Zertifikat, API-Token, known_hosts
     patches/  backups/       Inhalt der Patches und durch einen Patch ersetzte Dateien
@@ -113,6 +120,8 @@ Der einladende Knoten prüft das Ticket, verbraucht es in einem Schritt, importi
 ```
 
 Eine von einer früheren Version geschriebene Konfigurationsdatei wird beim Start umgewandelt; das Original bleibt als `syncbridge.json.bak` erhalten.
+
+Das erste Profil, „Haupt“, behält den Datenordner, den der Knoten bisher nutzte; weitere Profile erhalten `data/profiles/<id>`. Außerhalb einer portablen Installation liegt die Konfiguration im Anwendungsdatenordner des Benutzers (`%APPDATA%\RCynQ` unter Windows) und die Daten im lokalen (`%LOCALAPPDATA%\RCynQ`). Beim ersten Start dieser Version wandert die Konfiguration einer früheren Version in das Profil „Haupt“, ihre Daten bleiben, wo sie sind. Ihre relativen Pfade werden so umgeschrieben, dass sie dieselben Dateien benennen, und eine Kopie bleibt neben einer früheren Sicherung erhalten: `syncbridge.json.bak` oder `syncbridge.json.1.bak`, wenn dieser Name vergeben ist. Zeilen in `authorized_keys`, die Einladungen der früheren Version geschrieben haben, nennen die alte Datei und erreichen das aktive Profil. Zwei gleichzeitig startende RCynQ-Prozesse wechseln sich über die Datei `profiles.lock` im Konfigurationsordner ab. Auf dem Datenträger gelöschte Ordner werden beim Start behandelt: Ohne Profil wird ein neues „Haupt“ angelegt und seine Ersteinrichtung geöffnet; fehlt das aktive Profil, öffnet sich das erste verbliebene.
 
 ## Projekte
 

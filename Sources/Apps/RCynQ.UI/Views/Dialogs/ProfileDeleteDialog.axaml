@@ -1,0 +1,56 @@
+<dialogs:DialogWindow xmlns="https://github.com/avaloniaui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:loc="using:RCynQ.UI.Localization"
+                     xmlns:dialogs="using:RCynQ.UI.Views.Dialogs"
+                     xmlns:vm="using:RCynQ.UI.ViewModels.Dialogs"
+                     x:Class="RCynQ.UI.Views.Dialogs.ProfileDeleteDialog"
+                     x:DataType="vm:ProfileDeleteDialogViewModel"
+                     Title="{Binding Title}"
+                     Width="560" SizeToContent="Height" CanResize="False"
+                     WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="22" Spacing="14">
+    <TextBlock Classes="page-title danger" TextWrapping="Wrap" Text="{Binding Title}" />
+
+    <StackPanel Spacing="6">
+      <TextBlock FontWeight="SemiBold" Text="{loc:Loc Profile.Delete.RemovedHeader}" />
+      <ItemsControl ItemsSource="{Binding Removed}" Margin="6,0,0,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <Grid ColumnDefinitions="22,*" Margin="0,0,0,6">
+              <TextBlock Text="•" FontWeight="Bold" />
+              <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+
+    <StackPanel Spacing="6">
+      <TextBlock FontWeight="SemiBold" Text="{loc:Loc Profile.Delete.KeptHeader}" />
+      <ItemsControl ItemsSource="{Binding Kept}" Margin="6,0,0,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <Grid ColumnDefinitions="22,*" Margin="0,0,0,6">
+              <TextBlock Text="•" FontWeight="Bold" />
+              <TextBlock Grid.Column="1" Classes="secondary" TextWrapping="Wrap" Text="{Binding}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+
+    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Profile.Delete.Warning}" />
+    <TextBlock Classes="danger" TextWrapping="Wrap" Text="{loc:Loc Reset.Irreversible}" />
+
+    <!-- As on GitHub: the button wakes up only once the name of the profile is typed. -->
+    <StackPanel Spacing="6">
+      <TextBlock TextWrapping="Wrap" Text="{Binding PromptText}" />
+      <TextBox Text="{Binding Confirmation}" />
+    </StackPanel>
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+      <Button Classes="outline" Content="{loc:Loc Common.Cancel}" IsCancel="True" Command="{Binding CancelCommand}" />
+      <Button Classes="danger" Content="{loc:Loc Profile.Delete.Confirm}" Command="{Binding DeleteCommand}" />
+    </StackPanel>
+  </StackPanel>
+</dialogs:DialogWindow>

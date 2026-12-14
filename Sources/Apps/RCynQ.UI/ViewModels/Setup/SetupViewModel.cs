@@ -24,6 +24,13 @@ public sealed partial class SetupViewModel : ObservableObject
     [ObservableProperty]
     private string _nodeId = string.Empty;
 
+    /// <summary>Whether the role is fixed to Workstation: the setup of a further Workstation profile.</summary>
+    [ObservableProperty]
+    private bool _isRoleLocked;
+
+    /// <summary>The identifier of the profile appended to the offered node identifier, or <see langword="null"/>.</summary>
+    private string? _nodeIdSuffix;
+
     /// <summary>The display name.</summary>
     [ObservableProperty]
     private string _name = string.Empty;
@@ -77,6 +84,9 @@ public sealed partial class SetupViewModel : ObservableObject
     /// <summary>The port of the local service offered to a new node.</summary>
     private readonly int _defaultListenPort;
 
+    /// <summary>The configuration file of the active profile.</summary>
+    private readonly IActiveConfigPath _configPath;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SetupViewModel"/> class.
     /// </summary>
@@ -89,11 +99,24 @@ public sealed partial class SetupViewModel : ObservableObject
     /// again after a reset answers where the application looks for it.
     /// </param>
     public SetupViewModel(ILocalizer localizer, string configPath, IDialogService dialogs, LanguageViewModel? language = null, int defaultListenPort = DEFAULT_LISTEN_PORT)
+        : this(localizer, configPath is null ? throw new ArgumentNullException(nameof(configPath)) : new ActiveConfigPath(configPath), dialogs, language, defaultListenPort)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SetupViewModel"/> class that sets up the active Workstation profile.
+    /// </summary>
+    /// <param name="localizer">The localizer of the messages.</param>
+    /// <param name="configPath">The configuration of the active profile, created or updated by the setup.</param>
+    /// <param name="dialogs">The dialog service.</param>
+    /// <param name="language">The language selector shown in the corner of the setup, or <see langword="null"/>.</param>
+    /// <param name="defaultListenPort">The port of the local service offered to a new node.</param>
+    public SetupViewModel(ILocalizer localizer, IActiveConfigPath configPath, IDialogService dialogs, LanguageViewModel? language = null, int defaultListenPort = DEFAULT_LISTEN_PORT)
     {
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
         EndpointModes = EndpointModeOption.CreateAll(localizer);
         SelectedEndpointMode = EndpointModes[0];
-        ConfigPath = configPath ?? throw new ArgumentNullException(nameof(configPath));
+        _configPath = configPath ?? throw new ArgumentNullException(nameof(configPath));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         Language = language;
         _defaultListenPort = defaultListenPort is >= 1 and <= 65535 ? defaultListenPort : DEFAULT_LISTEN_PORT;
@@ -104,8 +127,8 @@ public sealed partial class SetupViewModel : ObservableObject
     /// </summary>
     public event EventHandler? Completed;
 
-    /// <summary>Gets the configuration file.</summary>
-    public string ConfigPath { get; }
+    /// <summary>Gets the configuration file: the one of the active profile.</summary>
+    public string ConfigPath => _configPath.ConfigPath;
 
     /// <summary>Gets the language selector, or <see langword="null"/> when the setup is shown without one.</summary>
     public LanguageViewModel? Language { get; }
@@ -184,15 +207,28 @@ public sealed partial class SetupViewModel : ObservableObject
         => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     /// <summary>
+    /// Sets up a Workstation profile: a further profile offers a node identifier of its own, so two profiles never
+    /// introduce themselves to one Origin as the same node, and keeps the role at Workstation.
+    /// </summary>
+    /// <param name="nodeIdSuffix">The identifier of the profile appended to the offered node identifier, or <see langword="null"/>.</param>
+    /// <param name="roleLocked">Whether the role is fixed to Workstation.</param>
+    public void UseProfile(string? nodeIdSuffix, bool roleLocked)
+    {
+        _nodeIdSuffix = string.IsNullOrWhiteSpace(nodeIdSuffix) ? null : nodeIdSuffix;
+        IsRoleLocked = roleLocked;
+    }
+
+    /// <summary>
     /// Fills the form from an existing configuration or with defaults.
     /// </summary>
     /// <param name="existing">The existing options, or <see langword="null"/>.</param>
     /// <param name="error">The problem that opened the setup, or <see langword="null"/>.</param>
     public void Load(SyncBridgeOptions? existing, string? error)
     {
+        var offeredNodeId = _nodeIdSuffix is null ? DefaultNodeId(Environment.MachineName) : DefaultNodeId(Environment.MachineName) + "-" + _nodeIdSuffix;
         if (existing is null)
         {
-            NodeId = DefaultNodeId(Environment.MachineName);
+            NodeId = offeredNodeId;
             Name = Environment.MachineName;
             SelectedRole = NodeRole.Workstation;
             Path = string.Empty;
@@ -203,7 +239,7 @@ public sealed partial class SetupViewModel : ObservableObject
         }
         else
         {
-            NodeId = string.IsNullOrWhiteSpace(existing.NodeId) ? DefaultNodeId(Environment.MachineName) : existing.NodeId;
+            NodeId = string.IsNullOrWhiteSpace(existing.NodeId) ? offeredNodeId : existing.NodeId;
             Name = string.IsNullOrWhiteSpace(existing.Name) ? Environment.MachineName : existing.Name;
             SelectedRole = existing.Role;
             Path = RepositoryConfigurationEditor.ActivePath(existing) ?? string.Empty;
@@ -211,6 +247,11 @@ public sealed partial class SetupViewModel : ObservableObject
             LinkToken = existing.LinkToken ?? string.Empty;
             SelectedEndpointMode = EndpointModes.First(option => option.Value == existing.Endpoint.Mode);
             EndpointPort = existing.Endpoint.Port is >= 1 and <= 65535 ? existing.Endpoint.Port : 18444;
+        }
+
+        if (IsRoleLocked)
+        {
+            SelectedRole = NodeRole.Workstation;
         }
 
         Error = error;

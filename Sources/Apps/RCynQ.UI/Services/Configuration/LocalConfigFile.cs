@@ -58,6 +58,15 @@ public static class LocalConfigFile
     }
 
     /// <summary>
+    /// Tells whether a configuration file describes a node: it is there and names the node. The configuration of a new
+    /// Workstation profile names only its data folder until the first setup.
+    /// </summary>
+    /// <param name="path">The file path.</param>
+    /// <returns><see langword="true"/> for a configured node.</returns>
+    public static bool IsConfigured(string path)
+        => File.Exists(path) && !string.IsNullOrWhiteSpace(TryLoad(path)?.NodeId);
+
+    /// <summary>
     /// Validates the values and writes them into the configuration file.
     /// </summary>
     /// <param name="path">The file path; the file and its directory are created when missing.</param>

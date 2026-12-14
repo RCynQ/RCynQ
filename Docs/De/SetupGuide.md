@@ -264,18 +264,30 @@ Befehlszeile: `rcynq patch list`, `rcynq patch resolve <id> --policy KeepLocal|A
 
 **Fenster schließen.** Unter Windows und macOS verbirgt das Schließen das Fenster nur: Der Knoten arbeitet weiter, und das RCynQ-Symbol im Infobereich (unter macOS in der Menüleiste) holt das Fenster zurück. **Beenden** im Menü des Symbols beendet RCynQ zusammen mit seinem Dienst. Ein erneuter Start von RCynQ, während es läuft, zeigt dasselbe Fenster. **Einstellungen → Fenster** schaltet das aus. Unter Linux ist es aus, bis Sie es einschalten: Das Symbol erscheint nur auf einem Desktop, der Tray-Symbole anzeigt (unter GNOME mit der Erweiterung AppIndicator).
 
-**Rolle ändern.** **Rolle und Knoten → Rolle des Knotens** ändert Rolle und Pfad des Knotens; der Dienst startet damit neu.
+**Rolle ändern.** **Rolle und Knoten → Rolle des Knotens** ändert Rolle und Pfad des Knotens; der Dienst startet damit neu. Bei zwei oder mehr Workstation-Profilen lässt sich die Rolle nicht ändern: Löschen Sie zuerst die überzähligen Profile.
 
 **Neu beginnen.** **Einstellungen → Gefahrenbereich → Knotendaten löschen…** löscht Konfiguration, Schlüssel, Datenbank, Patches, Verlauf und Protokolle des Knotens sowie seine Zeilen in `authorized_keys`, sobald Sie die Kennung des Knotens eingeben. Die Repositorys, die Einstellungen der Anwendung, der SSH-Server und die Firewall-Regel bleiben erhalten. Danach öffnet sich die Ersteinrichtung, in der jede Rolle gewählt werden kann. Die Nachbarn kennen den alten Knoten weiterhin: Entfernen Sie dort seine Verbindung und verbinden Sie erneut.
 
 Befehlszeile, bei geschlossenem RCynQ: `rcynq node reset`. Der Befehl zeigt, was gelöscht wird und was bleibt, und fragt nach der Kennung des Knotens; `--confirm <node-id>` gibt sie für Skripte im Voraus an.
+
+## 16. Mehrere Aufträge: Workstation-Profile
+
+Eine Workstation kann für mehrere Aufträge arbeiten, jeder mit eigenem Origin. Die Karten oben in der **Übersicht** sind die Profile; das aktive ist in seiner Farbe umrandet.
+
+- **Neues Profil:** die Karte **+**. Geben Sie Name und Farbe an. RCynQ wechselt dorthin und öffnet die Ersteinrichtung: Die Rolle bleibt Workstation, und die vorgeschlagene Knoten-ID endet mit der ID des Profils, damit die Origins die Profile unterscheiden. Verbinden Sie es dann wie in den Abschnitten 3–6 oder mit einer Einladung. Bis die Einrichtung fertig ist, führt die Schaltfläche oben links zum vorherigen Profil zurück.
+- **Wechseln:** Klicken Sie auf eine Karte. RCynQ wartet, bis ein Senden, Empfangen oder Pull endet, beendet den Dienst des aktiven Profils und startet den des anderen. Es läuft nur das aktive Profil; ein ruhendes Profil verpasst nichts, denn die Workstation fragt ihren Origin selbst.
+- **Bearbeiten:** Rechtsklick auf eine Karte → **Bearbeiten**: Name und Farbe.
+- **Löschen:** Rechtsklick auf eine Karte → **Löschen**, dann den Namen des Profils eingeben. Verbindungen, Liste der Repositorys, Schlüssel, Datenbank und seine Zeilen in `authorized_keys` werden gelöscht, außer Zeilen, die ein anderes Profil noch braucht; die Arbeitskopien bleiben. Das aktive und das einzige Profil lassen sich nicht löschen. Origin und Relays des Profils kennen seinen Schlüssel weiterhin: Entfernen Sie es auch dort.
+- **Rolle:** Bei zwei oder mehr Profilen lässt sich die Rolle nicht ändern.
+- **Befehlszeile:** `rcynq` arbeitet mit dem aktiven Profil; `--profile <Name oder ID>` wählt ein anderes, zum Beispiel `rcynq status --profile Arbeit`. `rcynq node reset --profile <Name>` löscht ein inaktives Profil mit seinem Knoten. `--profile` lässt sich nicht mit `--config` oder `RCYNQ_CONFIG` kombinieren.
+- **Einladungen** erreichen ein Profil nur, solange es aktiv ist.
 
 ## Aktualisieren von einer früheren Version
 
 Frühere Versionen nannten die Rollen Source, Mediator und Dest. Jetzt heißen sie Workstation, Relay und Origin.
 
 1. Aktualisieren Sie **alle** Knoten gemeinsam: alte und neue Versionen verstehen einander nicht.
-2. Starten Sie jeden Knoten. Seine Konfiguration wird selbst umgewandelt; die vorherige Datei bleibt als `syncbridge.json.bak` erhalten.
+2. Starten Sie jeden Knoten. Seine Konfiguration wird selbst umgewandelt; die vorherige Datei bleibt als `syncbridge.json.bak` erhalten. Sie wandert in das Profil „Haupt“; ihre Daten bleiben, wo sie sind. Relative Pfade darin werden so umgeschrieben, dass sie dieselben Dateien benennen; liegt `syncbridge.json.bak` schon dort, heißt die Kopie `syncbridge.json.1.bak`.
 3. Klicken Sie auf Knoten mit SSH-Server einmal auf **Rolle und Knoten → Knotenverbindungen erlauben**. Das schreibt die alten Schlüsselzeilen neu, die mehr erlaubten als heute nötig.
 
 ## Wenn etwas nicht funktioniert

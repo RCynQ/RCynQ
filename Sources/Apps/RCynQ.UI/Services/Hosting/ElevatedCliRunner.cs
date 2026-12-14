@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using RCynQ.Localization;
 using RCynQ.UI.Enums;
+using RCynQ.UI.Services.Configuration;
 
 namespace RCynQ.UI.Services.Hosting;
 
@@ -17,8 +18,8 @@ public sealed class ElevatedCliRunner : IPeerAccessElevation
     /// <summary>The Windows error code of a declined elevation prompt.</summary>
     private const int CANCELLED_BY_USER = 1223;
 
-    /// <summary>The configuration file.</summary>
-    private readonly string _configPath;
+    /// <summary>The configuration file of the active profile.</summary>
+    private readonly IActiveConfigPath _configPath;
 
     /// <summary>The CLI launch command, or <see langword="null"/> when the CLI was not found.</summary>
     private readonly ServiceLaunchCommand? _cli;
@@ -32,7 +33,7 @@ public sealed class ElevatedCliRunner : IPeerAccessElevation
     /// <param name="localizer">The localizer of the messages.</param>
     /// <param name="configPath">The configuration file of the node.</param>
     /// <param name="cli">The CLI launch command, or <see langword="null"/> when the CLI was not found.</param>
-    public ElevatedCliRunner(ILocalizer localizer, string configPath, ServiceLaunchCommand? cli)
+    public ElevatedCliRunner(ILocalizer localizer, IActiveConfigPath configPath, ServiceLaunchCommand? cli)
     {
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
         _configPath = configPath ?? throw new ArgumentNullException(nameof(configPath));
@@ -67,7 +68,7 @@ public sealed class ElevatedCliRunner : IPeerAccessElevation
             return new ElevatedRunResult(ElevatedRunOutcome.NotAvailable, _localizer.Get("Elevation.Terminal"));
         }
 
-        var info = new ProcessStartInfo(_cli!.FileName, JoinArguments(_cli.PrefixArguments.Concat(new[] { "ssh", "allow", "--config", _configPath })))
+        var info = new ProcessStartInfo(_cli!.FileName, JoinArguments(_cli.PrefixArguments.Concat(new[] { "ssh", "allow", "--config", _configPath.ConfigPath })))
         {
             UseShellExecute = true,
             Verb = "runas",

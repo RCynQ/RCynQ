@@ -79,8 +79,12 @@
                              Text="{loc:Loc Sync.Partial}" ToolTip.Tip="{loc:Loc Sync.PartialTip}" />
                   <TextBlock Classes="muted partial-note" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding IsPartialOutdated}"
                              Text="{loc:Loc Sync.PartialOutdated}" ToolTip.Tip="{loc:Loc Sync.PartialOutdatedTip}" />
-                  <TextBlock Classes="muted" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding AlreadySent}"
+                  <TextBlock Classes="muted" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding IsPeerSent}"
                              Text="{loc:Loc Sync.AlreadySent}" ToolTip.Tip="{loc:Loc Sync.AlreadySentTip}" />
+                  <TextBlock Classes="muted" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding IsPeerReceived}"
+                             Text="{loc:Loc Sync.AlreadyReceived}" ToolTip.Tip="{loc:Loc Sync.AlreadyReceivedTip}" />
+                  <TextBlock Classes="muted" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding IsPeerInSync}"
+                             Text="{loc:Loc Sync.AlreadySynced}" ToolTip.Tip="{loc:Loc Sync.AlreadySyncedTip}" />
                 </StackPanel>
               </Grid>
               <CheckBox IsVisible="{Binding IsSelectable}" IsChecked="{Binding IsSelected}"
@@ -94,8 +98,12 @@
                                Text="{loc:Loc Sync.Partial}" ToolTip.Tip="{loc:Loc Sync.PartialTip}" />
                     <TextBlock Classes="muted partial-note" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding IsPartialOutdated}"
                                Text="{loc:Loc Sync.PartialOutdated}" ToolTip.Tip="{loc:Loc Sync.PartialOutdatedTip}" />
-                    <TextBlock Classes="muted" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding AlreadySent}"
+                    <TextBlock Classes="muted" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding IsPeerSent}"
                                Text="{loc:Loc Sync.AlreadySent}" ToolTip.Tip="{loc:Loc Sync.AlreadySentTip}" />
+                    <TextBlock Classes="muted" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding IsPeerReceived}"
+                               Text="{loc:Loc Sync.AlreadyReceived}" ToolTip.Tip="{loc:Loc Sync.AlreadyReceivedTip}" />
+                    <TextBlock Classes="muted" FontSize="12" Margin="12,0,0,0" IsVisible="{Binding IsPeerInSync}"
+                               Text="{loc:Loc Sync.AlreadySynced}" ToolTip.Tip="{loc:Loc Sync.AlreadySyncedTip}" />
                   </StackPanel>
                 </Grid>
               </CheckBox>

@@ -85,7 +85,7 @@ public sealed class EnrollCommand : ICommand
         SyncBridgeOptions options;
         try
         {
-            options = await ConfigurationFileEditor.LoadAsync(ConfigurationFileEditor.ResolvePath(ConfigPath), cancellationToken);
+            options = await ConfigurationFileEditor.LoadAsync(ConfigurationFileEditor.ResolvePath(ConfigPath, _localizer), cancellationToken);
         }
         catch (SyncBridgeException ex)
         {
@@ -93,6 +93,8 @@ public sealed class EnrollCommand : ICommand
         }
 
         using var client = new HttpClient(_handler, disposeHandler: false) { Timeout = _timeout };
+        await EnsureProfileIsActiveAsync(client, options, cancellationToken);
+
         using var message = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{options.ListenPort}{ApiRoutes.PEER_ENROLL}")
         {
             Content = JsonContent.Create(request, options: _json)
@@ -110,6 +112,39 @@ public sealed class EnrollCommand : ICommand
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             throw new CommandException(_localizer.Format("Enroll.ServiceDown", _localizer.Describe(ex)), 1);
+        }
+    }
+
+    /// <summary>
+    /// Makes sure the service on the port is the one of this configuration. Several Workstation profiles share the port
+    /// and only the active one runs: an enrollment for another profile must not reach the service of the active one.
+    /// </summary>
+    /// <param name="client">The client of the local service.</param>
+    /// <param name="options">The configuration this enrollment is for.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>A task that completes when the service is the one of this node.</returns>
+    /// <exception cref="CommandException">The service of another node answers.</exception>
+    private async Task EnsureProfileIsActiveAsync(HttpClient client, SyncBridgeOptions options, CancellationToken cancellationToken)
+    {
+        HealthResponse? health;
+        try
+        {
+            using var response = await client.GetAsync($"http://127.0.0.1:{options.ListenPort}{ApiRoutes.HEALTH}", cancellationToken);
+            health = JsonSerializer.Deserialize<HealthResponse>(await response.Content.ReadAsStringAsync(cancellationToken), _json);
+        }
+        catch (JsonException)
+        {
+            // Not an answer of a service that names its node: the enrollment itself tells what is there.
+            return;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new CommandException(_localizer.Format("Enroll.ServiceDown", _localizer.Describe(ex)), 1);
+        }
+
+        if (!string.IsNullOrEmpty(health?.NodeId) && !string.Equals(health.NodeId, options.NodeId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new CommandException(_localizer.Get("Enroll.ProfileNotActive"), 1);
         }
     }
 

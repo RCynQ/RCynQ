@@ -75,6 +75,14 @@ public sealed class StateTracker
     /// <summary>The choices of a part of the changes of files, or <see langword="null"/> when the node keeps none.</summary>
     private readonly PartialChangeStore? _partials;
 
+    /// <summary>The history of the patches, which tells sent files from received ones, or <see langword="null"/>.</summary>
+    private readonly IPatchRepository? _patches;
+
+    /// <summary>
+    /// How many recent patches are read to tell which way the files the neighbour already has went.
+    /// </summary>
+    private const int PEER_VERSION_HISTORY = 200;
+
     /// <summary>The number of captures that run now, by the repository they look at.</summary>
     private readonly ConcurrentDictionary<Guid, int> _running = new();
 
@@ -100,6 +108,7 @@ public sealed class StateTracker
     /// <param name="workingTreeLock">The working tree lock.</param>
     /// <param name="events">Tells the clients that a capture is done; <see langword="null"/> tells nobody.</param>
     /// <param name="partials">The choices of a part of the changes of files; <see langword="null"/> when the node keeps none.</param>
+    /// <param name="patches">The history of the patches, which tells sent files from received ones; <see langword="null"/> marks them as unknown.</param>
     public StateTracker(
         INodeStateStore store,
         IFileManifestBuilder manifest,
@@ -110,8 +119,10 @@ public sealed class StateTracker
         SyncBaseManager syncBase,
         WorkingTreeLock workingTreeLock,
         IEventPublisher? events = null,
-        PartialChangeStore? partials = null)
+        PartialChangeStore? partials = null,
+        IPatchRepository? patches = null)
     {
+        _patches = patches;
         _store = store;
         _manifest = manifest;
         _hasher = hasher;
@@ -276,6 +287,8 @@ public sealed class StateTracker
             }
         }
 
+        changed = await MarkPeerVersionsAsync(changed, cancellationToken);
+
         // The stored state is read only now, not before the scan: the scan may take long, and a patch sent or received
         // meanwhile has stamped its time, which a state read up front would write back as it was. With a Git base the
         // hashes describe the files that differ from the commit, without a Git base the whole trees.
@@ -285,6 +298,24 @@ public sealed class StateTracker
             stored => new SyncState(localHash, baseHash, stored.LastSentAtUtc, stored.LastReceivedAtUtc),
             cancellationToken);
         return Remember(repositoryId, new SyncSnapshot(updated, status, pending, changed));
+    }
+
+    /// <summary>
+    /// Tells for the files the neighbour already has whether this node sent them or received them.
+    /// </summary>
+    /// <param name="changed">The changed files.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The changed files with the way of those the neighbour has.</returns>
+    private async Task<IReadOnlyList<ChangedFile>> MarkPeerVersionsAsync(IReadOnlyList<ChangedFile> changed, CancellationToken cancellationToken)
+    {
+        if (_patches is null || !changed.Any(file => file.AlreadySent))
+        {
+            return changed;
+        }
+
+        var history = await _patches.GetRecentAsync(PEER_VERSION_HISTORY, cancellationToken);
+        var repository = _paths.Repository;
+        return PeerVersionMarker.Mark(changed, history, name => repository is not { IsBound: true } || repository.IsNamed(name));
     }
 
     /// <summary>

@@ -264,18 +264,30 @@ Línea de comandos: `rcynq patch list`, `rcynq patch resolve <id> --policy KeepL
 
 **Cerrar la ventana.** En Windows y macOS, cerrar la ventana solo la oculta: el nodo sigue funcionando, y el icono de RCynQ en el área de notificación (en la barra de menús en macOS) devuelve la ventana. **Salir** en el menú del icono cierra RCynQ junto con su servicio. Volver a iniciar RCynQ mientras funciona muestra la misma ventana. **Ajustes → Ventana** lo desactiva. En Linux está desactivado hasta que lo active: el icono solo aparece en un escritorio que muestre iconos de bandeja (en GNOME, con la extensión AppIndicator).
 
-**Cambiar el rol.** **Rol y nodos → Rol del nodo** cambia el rol y la ruta del nodo; el servicio se reinicia con ellos.
+**Cambiar el rol.** **Rol y nodos → Rol del nodo** cambia el rol y la ruta del nodo; el servicio se reinicia con ellos. Con dos o más perfiles de Workstation el rol no se puede cambiar: elimine antes los perfiles sobrantes.
 
 **Empezar de nuevo.** **Ajustes → Zona de peligro → Eliminar datos del nodo…** elimina la configuración, las claves, la base de datos, los parches, el historial y los registros del nodo, y sus líneas en `authorized_keys`, en cuanto escriba el identificador del nodo. Se conservan los repositorios, los ajustes de la aplicación, el servidor SSH y la regla del cortafuegos. Después se abre la configuración inicial, donde se puede elegir cualquier rol. Los vecinos siguen conociendo el nodo antiguo: elimine allí su enlace y vuelva a conectar.
 
 Línea de comandos, con RCynQ cerrado: `rcynq node reset`. Muestra qué se elimina y qué se conserva, y pide el identificador del nodo; `--confirm <node-id>` lo da por adelantado, para scripts.
+
+## 16. Varios trabajos: perfiles de Workstation
+
+Una Workstation puede trabajar para varios trabajos, cada uno con su propio Origin. Las tarjetas de la parte superior de **Resumen** son los perfiles; el activo está bordeado en su color.
+
+- **Nuevo perfil:** la tarjeta **+**. Dele un nombre y un color. RCynQ cambia a él y abre su configuración inicial: el rol sigue siendo Workstation, y el identificador de nodo propuesto termina con el identificador del perfil, para que los Origin distingan los perfiles. Después conéctelo como en las secciones 3–6 o con una invitación. Hasta terminar la configuración, el botón de arriba a la izquierda vuelve al perfil anterior.
+- **Cambiar:** haga clic en una tarjeta. RCynQ espera a que termine un envío, una recepción o un Pull, detiene el servicio del perfil activo e inicia el del otro. Solo funciona el perfil activo; un perfil en reposo no pierde nada, porque la Workstation consulta ella misma a su Origin.
+- **Editar:** clic derecho en una tarjeta → **Editar**: nombre y color.
+- **Eliminar:** clic derecho en una tarjeta → **Eliminar** y escriba el nombre del perfil. Se eliminan sus enlaces, la lista de repositorios, las claves, la base de datos y sus líneas en `authorized_keys`, salvo las que otro perfil aún necesita; las copias de trabajo se quedan. No se puede eliminar el perfil activo ni el único. El Origin y los Relay del perfil siguen conociendo su clave: quítelo también allí.
+- **Rol:** con dos o más perfiles el rol no se puede cambiar.
+- **Línea de comandos:** `rcynq` trabaja con el perfil activo; `--profile <nombre o id>` elige otro, por ejemplo `rcynq status --profile Trabajo`. `rcynq node reset --profile <nombre>` elimina un perfil inactivo con su nodo. `--profile` no se puede combinar con `--config` ni con `RCYNQ_CONFIG`.
+- **Las invitaciones** llegan a un perfil solo mientras está activo.
 
 ## Actualizar desde una versión anterior
 
 Las versiones anteriores llamaban a los roles Source, Mediator y Dest. Ahora son Workstation, Relay y Origin.
 
 1. Actualiza **todos** los nodos a la vez: las versiones antiguas y nuevas no se entienden.
-2. Inicia cada nodo. Su configuración se convierte sola; el archivo anterior se conserva como `syncbridge.json.bak`.
+2. Inicia cada nodo. Su configuración se convierte sola; el archivo anterior se conserva como `syncbridge.json.bak`. Pasa al perfil «Principal»; sus datos se quedan donde están. Las rutas relativas que contiene se reescriben para que nombren los mismos archivos; si ya existe `syncbridge.json.bak`, la copia se llama `syncbridge.json.1.bak`.
 3. En los nodos con servidor SSH pulsa una vez **Rol y nodos → Permitir conexiones de nodos**. Reescribe las líneas de claves antiguas, que permitían más de lo necesario ahora.
 
 ## Si algo no funciona

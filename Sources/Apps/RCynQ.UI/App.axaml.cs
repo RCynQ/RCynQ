@@ -1,9 +1,12 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using RCynQ.Core.Config;
+using RCynQ.Core.Config.Profiles;
+using RCynQ.Core.Enums;
 using RCynQ.Git.Processes;
 using RCynQ.Localization;
 using RCynQ.MergeTools;
@@ -19,6 +22,7 @@ using RCynQ.UI.Services.Events;
 using RCynQ.UI.Services.Hosting;
 using RCynQ.UI.Services.Localization;
 using RCynQ.UI.Services.Merging;
+using RCynQ.UI.Services.Profiles;
 using RCynQ.UI.Services.Reset;
 using RCynQ.UI.Services.Shell;
 using RCynQ.UI.Services.Updates;
@@ -26,6 +30,7 @@ using RCynQ.UI.ViewModels;
 using RCynQ.UI.ViewModels.Dialogs;
 using RCynQ.UI.ViewModels.Navigation;
 using RCynQ.UI.ViewModels.Pages;
+using RCynQ.UI.ViewModels.Profiles;
 using RCynQ.UI.ViewModels.Repositories;
 using RCynQ.UI.ViewModels.Setup;
 using RCynQ.UI.Views;
@@ -98,17 +103,18 @@ public sealed class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             var args = desktop.Args ?? Array.Empty<string>();
-            var settings = ServiceConnectionResolver.Resolve(args);
+            var layout = ProfileStartup.ResolveLayout(args);
 
-            // The language is stored next to the configuration file. Reading it takes a moment, so the splash already
-            // speaks the language of the user; on the first start the language of the operating system is chosen here.
-            var uiSettings = new JsonUiSettingsStore(JsonUiSettingsStore.PathFor(settings.ConfigPath));
+            // The language is stored with the settings of the application: in the configuration folder, or next to a
+            // configuration given explicitly. Reading it takes a moment, so the splash already speaks the language of the
+            // user; on the first start the language of the operating system is chosen here.
+            var uiSettings = new JsonUiSettingsStore(layout?.SettingsPath ?? JsonUiSettingsStore.PathFor(ServiceConnectionResolver.Resolve(args).ConfigPath));
             var language = new LanguageService(Localizer, uiSettings);
             language.Initialize();
 
             var splash = new SplashWindow();
             splash.Show();
-            _ = StartAsync(desktop, splash, args, settings, uiSettings, language);
+            _ = StartAsync(desktop, splash, args, layout, uiSettings, language);
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -121,7 +127,7 @@ public sealed class App : Application
     /// <param name="desktop">The application lifetime.</param>
     /// <param name="splash">The splash window.</param>
     /// <param name="args">The command-line arguments.</param>
-    /// <param name="settings">How the UI reaches the service.</param>
+    /// <param name="layout">Where the Workstation profiles live, or <see langword="null"/> without profiles.</param>
     /// <param name="uiSettings">The local settings of the UI.</param>
     /// <param name="language">The language service, already initialized.</param>
     /// <returns>A task that completes when the main window is shown.</returns>
@@ -129,7 +135,7 @@ public sealed class App : Application
         IClassicDesktopStyleApplicationLifetime desktop,
         SplashWindow splash,
         IReadOnlyList<string> args,
-        ServiceConnectionSettings settings,
+        ProfileLayout? layout,
         JsonUiSettingsStore uiSettings,
         ILanguageService language)
     {
@@ -139,13 +145,26 @@ public sealed class App : Application
             await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
 
             splash.ShowStep(Localizer.Get("Splash.Preparing"));
+
+            // The profiles are loaded in the language just chosen: a profile made now gets its default name in it.
+            var startup = ProfileStartup.Resolve(args, layout, Localizer, TimeProvider.System);
+            var activePath = new ActiveConfigPath(startup.ConfigPath);
+            var settings = ServiceConnectionResolver.Resolve(args, configPath: startup.ConfigPath) with { ActivePath = activePath };
             var tokens = new ApiTokenProvider(settings);
             var api = new ServiceApiClient(Localizer, settings, tokens);
             var events = new SignalRNodeEventStream(settings, tokens);
             var controller = Compose(args, settings, api, out var cli);
             var tray = new TrayPreferences(uiSettings);
             var feed = new HttpUpdateFeed();
-            var (main, owner) = CreateViewModel(settings, uiSettings, language, tray, feed, api, events, controller, cli);
+            var switcher = startup.Catalog is null
+                ? null
+                : new ProfileSwitcher(Localizer, controller, startup.Catalog, activePath, new WorkingTreeBusyProbe(), TimeProvider.System, message => Trace.WriteLine(message));
+            var (main, owner) = CreateViewModel(settings, activePath, uiSettings, language, tray, feed, api, events, controller, cli, switcher, startup.Catalog);
+            main.ActiveProfile = startup.State?.Active;
+            if (startup.State is { Notice: ProfileLoadNotice.ActiveMissing } state)
+            {
+                main.ProfileNotice = Localizer.Format("Profile.ActiveMissing", state.Active.Name);
+            }
 
             // The service is started and the configuration is read before the window appears.
             splash.ShowStep(Localizer.Get("Splash.StartingService"));
@@ -229,6 +248,7 @@ public sealed class App : Application
     /// Creates the main view model with the pages, dialogs and the language selector.
     /// </summary>
     /// <param name="settings">How the UI reaches the service.</param>
+    /// <param name="activePath">The configuration of the active Workstation profile.</param>
     /// <param name="uiSettings">The local settings of the UI.</param>
     /// <param name="language">The language service, already initialized.</param>
     /// <param name="tray">Whether closing the window keeps the application running.</param>
@@ -237,9 +257,12 @@ public sealed class App : Application
     /// <param name="events">The live event stream.</param>
     /// <param name="controller">The controller of the local service.</param>
     /// <param name="cli">The command that starts the command line tool, or <see langword="null"/>.</param>
+    /// <param name="switcher">Switches the Workstation profiles, or <see langword="null"/> without profiles.</param>
+    /// <param name="catalog">The Workstation profiles, or <see langword="null"/> without profiles.</param>
     /// <returns>The main view model and the holder of the window that owns the dialogs, filled when the window exists.</returns>
     private (MainViewModel Main, OwnerHolder Owner) CreateViewModel(
         ServiceConnectionSettings settings,
+        IActiveConfigPath activePath,
         JsonUiSettingsStore uiSettings,
         ILanguageService language,
         ITrayPreferences tray,
@@ -247,7 +270,9 @@ public sealed class App : Application
         IServiceApiClient api,
         INodeEventStream events,
         IServiceController controller,
-        ServiceLaunchCommand? cli)
+        ServiceLaunchCommand? cli,
+        IProfileSwitcher? switcher,
+        IProfileCatalog? catalog)
     {
         var owner = new OwnerHolder();
         var dialogs = new AvaloniaDialogService(() => owner.Value);
@@ -266,6 +291,12 @@ public sealed class App : Application
         var dispatcher = new AvaloniaUiDispatcher();
         var checker = new UpdateChecker(Localizer, feed, Version.Parse(AppInfo.Version), UpdateManifest.CurrentPlatform());
         var updates = new UpdateViewModel(Localizer, checker, new UpdatePreferences(uiSettings), dialogs, dispatcher);
+
+        // The cards of the profiles switch through the window model, which exists only after them.
+        MainViewModel? created = null;
+        var profiles = catalog is null
+            ? null
+            : new ProfilesViewModel(Localizer, catalog, dialogs, new ProfileDeletion(Localizer, catalog, processes, cli), profile => created!.SwitchProfileAsync(profile));
         var main = new MainViewModel(
             Localizer,
             api,
@@ -273,14 +304,14 @@ public sealed class App : Application
             dispatcher,
             new RoleAdapter(),
             controller,
-            new SetupViewModel(Localizer, settings.ConfigPath, dialogs, languageSelector, settings.ServiceUri.Port),
+            new SetupViewModel(Localizer, activePath, dialogs, languageSelector, settings.ServiceUri.Port),
             new OverviewViewModel(Localizer, api),
             new RoleAndNodesViewModel(
                 Localizer,
                 api,
                 dialogs,
-                new ElevatedCliRunner(Localizer, settings.ConfigPath, cli),
-                new LocalNodeSettings(Localizer, settings.ConfigPath),
+                new ElevatedCliRunner(Localizer, activePath, cli),
+                new LocalNodeSettings(Localizer, activePath),
                 new ServerSetupService(Localizer, new SystemHostSystemSource(), new SystemElevatedProcessLauncher())),
             new SyncViewModel(Localizer, api, dialogs, uiSettings, mergeTools, merges, changesView, diffs),
             new TunnelViewModel(Localizer, api),
@@ -297,7 +328,10 @@ public sealed class App : Application
                 new NodeResetCoordinator(Localizer, api, controller, new NodeDataEraser()),
                 updates),
             new RepositoriesViewModel(Localizer, api, dialogs),
-            updates);
+            updates,
+            switcher,
+            profiles);
+        created = main;
         return (main, owner);
     }
 

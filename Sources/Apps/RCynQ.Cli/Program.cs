@@ -1,4 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
 using RCynQ.Cli.Hosting;
+using RCynQ.Cli.Services;
 using RCynQ.Localization;
 
 namespace RCynQ.Cli;
@@ -17,6 +19,7 @@ public static class Program
     {
         // One localizer for the commands and for the services of the node they work on.
         var localizer = new Localizer(LanguageCatalog.LoadEmbedded());
-        return await CliHost.CreateApplication(new NodeContextFactory(localizer), localizer).RunAsync(args);
+        var paths = ConfigPathResolver.CreateDefault(localizer);
+        return await CliHost.CreateApplication(new NodeContextFactory(localizer, paths), localizer, configure: services => services.AddSingleton<IConfigPathResolver>(paths)).RunAsync(args);
     }
 }

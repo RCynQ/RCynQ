@@ -1,0 +1,128 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:RCynQ.UI.Localization"
+             xmlns:vm="using:RCynQ.UI.ViewModels.Profiles"
+             xmlns:controls="using:RCynQ.UI.Controls"
+             x:Class="RCynQ.UI.Views.Profiles.ProfileStrip"
+             x:DataType="vm:ProfilesViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.profile-card">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Width" Value="200" />
+      <Setter Property="Height" Value="62" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.profile-card:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.profile-card:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.profile-card:pointerover Border.card-face">
+      <Setter Property="Background" Value="{StaticResource HoverBackgroundBrush}" />
+    </Style>
+    <Style Selector="Button.profile-card.locked">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Button.profile-card.add">
+      <Setter Property="Width" Value="62" />
+    </Style>
+  </UserControl.Styles>
+
+  <!-- One row of cards; when they do not fit the row scrolls sideways, by the bar or by the wheel. -->
+  <ScrollViewer x:Name="Scroller"
+                HorizontalScrollBarVisibility="Auto"
+                VerticalScrollBarVisibility="Disabled">
+    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,0,12">
+      <ItemsControl x:Name="CardList" ItemsSource="{Binding Cards}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" Spacing="12" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ProfileCardViewModel">
+            <Button Classes="profile-card"
+                    Classes.locked="{Binding IsLocked}"
+                    AutomationProperties.Name="{Binding Name}"
+                    ToolTip.Tip="{Binding Name}"
+                    Command="{Binding Owner.SwitchCommand, FallbackValue={x:Null}}"
+                    CommandParameter="{Binding}">
+              <Button.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="{loc:Loc Profile.Menu.Edit}"
+                            Command="{Binding Owner.EditCommand, FallbackValue={x:Null}}"
+                            CommandParameter="{Binding}">
+                    <MenuItem.Icon>
+                      <controls:IconView Classes="menu" IconKey="Icon.Pencil" />
+                    </MenuItem.Icon>
+                  </MenuItem>
+                  <Separator />
+                  <!-- The active and the only profile cannot go: the item stays visible, off, and tells why. -->
+                  <MenuItem Classes="danger"
+                            Header="{loc:Loc Profile.Menu.Delete}"
+                            IsEnabled="{Binding CanDelete}"
+                            ToolTip.Tip="{Binding DeleteBlockedReason}"
+                            ToolTip.ShowOnDisabled="True"
+                            Command="{Binding Owner.DeleteCommand, FallbackValue={x:Null}}"
+                            CommandParameter="{Binding}">
+                    <MenuItem.Icon>
+                      <controls:IconView Classes="menu" IconKey="Icon.Trash" />
+                    </MenuItem.Icon>
+                  </MenuItem>
+                </ContextMenu>
+              </Button.ContextMenu>
+              <Panel>
+                <Border Classes="card-face"
+                        Background="{StaticResource CardBackgroundBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource CardRadius}"
+                        ClipToBounds="True">
+                  <DockPanel>
+                    <Border DockPanel.Dock="Left" Width="4" Background="{Binding Brush}" />
+                    <StackPanel Margin="12,0" VerticalAlignment="Center" Spacing="2">
+                      <DockPanel>
+                        <Border DockPanel.Dock="Right" Margin="8,0,0,0" Padding="6,0" VerticalAlignment="Center"
+                                BorderBrush="{Binding Brush}" BorderThickness="1" CornerRadius="10"
+                                IsVisible="{Binding IsActive}">
+                          <TextBlock FontSize="10" Foreground="{Binding Brush}" Text="{loc:Loc Profile.ActiveBadge}" />
+                        </Border>
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                      <TextBlock Classes="muted mono" FontSize="12" Text="{Binding NodeText}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <!-- The active card is outlined and faintly filled in the colour of its profile. -->
+                <Border IsVisible="{Binding IsActive}"
+                        IsHitTestVisible="False"
+                        Background="{Binding TintBrush}"
+                        BorderBrush="{Binding Brush}"
+                        BorderThickness="2"
+                        CornerRadius="{StaticResource CardRadius}" />
+              </Panel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Button Classes="profile-card add"
+              IsEnabled="{Binding CanAdd}"
+              ToolTip.Tip="{loc:Loc Profile.Add}"
+              AutomationProperties.Name="{loc:Loc Profile.Add}"
+              Command="{Binding AddCommand}">
+        <Border Classes="card-face"
+                Background="{StaticResource CardBackgroundBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource CardRadius}">
+          <controls:IconView IconKey="Icon.Plus" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </Button>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

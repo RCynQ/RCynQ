@@ -133,6 +133,20 @@ public sealed class AvaloniaDialogService : IDialogService
     }
 
     /// <inheritdoc />
+    public Task<bool> ShowProfileEditDialogAsync(ProfileEditDialogViewModel dialog)
+    {
+        ArgumentNullException.ThrowIfNull(dialog);
+        return ShowAsync(new ProfileEditDialog { DataContext = dialog });
+    }
+
+    /// <inheritdoc />
+    public Task<bool> ShowProfileDeleteDialogAsync(ProfileDeleteDialogViewModel dialog)
+    {
+        ArgumentNullException.ThrowIfNull(dialog);
+        return ShowAsync(new ProfileDeleteDialog { DataContext = dialog });
+    }
+
+    /// <inheritdoc />
     public Task<bool> ConfirmAsync(string title, string message)
         => ShowAsync(new ConfirmDialog { DataContext = new ConfirmDialogViewModel(title, message) });
 

@@ -1,3 +1,5 @@
+using RCynQ.Core.Config.Profiles;
+
 namespace RCynQ.Core.Config;
 
 /// <summary>
@@ -100,6 +102,54 @@ public static class ConfigLocations
 
         var local = Path.Combine(currentDirectory ?? Directory.GetCurrentDirectory(), SyncBridgeOptions.DEFAULT_FILE_NAME);
         return File.Exists(local) ? Path.GetFullPath(local) : Path.GetFullPath(userConfigPath ?? UserConfigPath);
+    }
+
+    /// <summary>
+    /// Resolves where the Workstation profiles live, the same way <see cref="Resolve"/> finds the configuration.
+    /// </summary>
+    /// <param name="explicitPath">The explicitly requested configuration, or <see langword="null"/>.</param>
+    /// <param name="environment">Reads an environment variable; <see langword="null"/> uses the process environment.</param>
+    /// <param name="currentDirectory">The directory searched for <c>syncbridge.json</c>; <see langword="null"/> uses the current directory.</param>
+    /// <param name="userConfigPath">The per-user configuration; <see langword="null"/> uses <see cref="UserConfigPath"/>.</param>
+    /// <param name="portableRoot">Returns the portable installation root; <see langword="null"/> detects it with <see cref="FindPortableRoot"/>.</param>
+    /// <returns>
+    /// <see langword="null"/> when the configuration is chosen explicitly (an explicit path, the
+    /// <see cref="ENVIRONMENT_VARIABLE"/> variable, <c>./syncbridge.json</c>): there are no profiles then and everything
+    /// works with that one file. Otherwise the configuration folder of the portable installation or of the user, and
+    /// the data folder next to it.
+    /// </returns>
+    public static ProfileLayout? ResolveProfileLayout(
+        string? explicitPath,
+        Func<string, string?>? environment = null,
+        string? currentDirectory = null,
+        string? userConfigPath = null,
+        Func<string?>? portableRoot = null)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath) ||
+            !string.IsNullOrWhiteSpace((environment ?? Environment.GetEnvironmentVariable)(ENVIRONMENT_VARIABLE)))
+        {
+            return null;
+        }
+
+        var root = (portableRoot ?? (() => FindPortableRoot()))();
+        if (root is not null)
+        {
+            return new ProfileLayout(
+                Path.GetFullPath(Path.Combine(root, PORTABLE_CONFIG_DIRECTORY)),
+                Path.GetFullPath(Path.Combine(root, PORTABLE_DATA_DIRECTORY)),
+                IsPortable: true);
+        }
+
+        if (File.Exists(Path.Combine(currentDirectory ?? Directory.GetCurrentDirectory(), SyncBridgeOptions.DEFAULT_FILE_NAME)))
+        {
+            return null;
+        }
+
+        var configRoot = Path.GetDirectoryName(Path.GetFullPath(userConfigPath ?? UserConfigPath))!;
+        var dataBase = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+            "RCynQ");
+        return new ProfileLayout(configRoot, dataBase, IsPortable: false);
     }
 
     /// <summary>

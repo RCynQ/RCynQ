@@ -242,29 +242,19 @@ public sealed class PeerAccessService
     /// Removes the lines this node wrote for its neighbours and for its invitations, open or closed, as before a reset of
     /// the node. Lines of other keys stay, those another RCynQ node of this account wrote too.
     /// </summary>
+    /// <param name="keepBlobs">
+    /// Keys whose lines stay even though this node knows them: those another Workstation profile of this computer still
+    /// needs. <see langword="null"/> keeps none.
+    /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The result; when the file needs administrator rights nothing is written and the result says so.</returns>
     /// <exception cref="IOException">The file could not be read or written.</exception>
-    public async Task<AccessRevocationResult> RevokeAsync(CancellationToken cancellationToken = default)
+    public async Task<AccessRevocationResult> RevokeAsync(IReadOnlySet<string>? keepBlobs = null, CancellationToken cancellationToken = default)
     {
-        var blobs = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var peer in await _peers.GetAllAsync(cancellationToken))
+        var blobs = await CollectKeyBlobsAsync(cancellationToken);
+        if (keepBlobs is not null)
         {
-            AddBlob(blobs, peer.SshPublicKey);
-        }
-
-        if (_tickets is not null)
-        {
-            foreach (var ticket in await _tickets.GetAllAsync(cancellationToken))
-            {
-                AddBlob(blobs, ticket.EnrollmentKey);
-            }
-        }
-
-        var revoked = _revoked is null ? new Dictionary<string, string>() : await _revoked.ListAsync(cancellationToken);
-        foreach (var key in revoked.Values)
-        {
-            AddBlob(blobs, key);
+            blobs.ExceptWith(keepBlobs);
         }
 
         int present;
@@ -289,6 +279,37 @@ public sealed class PeerAccessService
 
         var removed = await _keys.RemoveKeysAsync(blobs, cancellationToken);
         return new AccessRevocationResult(_keys.FilePath, removed, NeedsElevation: false);
+    }
+
+    /// <summary>
+    /// Collects the keys whose lines this node wrote: of its neighbours, of its invitations and of the neighbours whose
+    /// access it took away. <see cref="RevokeAsync"/> removes the lines of exactly these keys.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The blobs of the keys (the Base64 part of a public key line).</returns>
+    public async Task<HashSet<string>> CollectKeyBlobsAsync(CancellationToken cancellationToken = default)
+    {
+        var blobs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var peer in await _peers.GetAllAsync(cancellationToken))
+        {
+            AddBlob(blobs, peer.SshPublicKey);
+        }
+
+        if (_tickets is not null)
+        {
+            foreach (var ticket in await _tickets.GetAllAsync(cancellationToken))
+            {
+                AddBlob(blobs, ticket.EnrollmentKey);
+            }
+        }
+
+        var revoked = _revoked is null ? new Dictionary<string, string>() : await _revoked.ListAsync(cancellationToken);
+        foreach (var key in revoked.Values)
+        {
+            AddBlob(blobs, key);
+        }
+
+        return blobs;
     }
 
     /// <summary>

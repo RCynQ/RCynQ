@@ -1,5 +1,7 @@
+using System.Text.Json.Nodes;
 using CliFx.Infrastructure;
 using FluentAssertions;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using RCynQ.Cli.Commands.Node;
@@ -8,6 +10,7 @@ using RCynQ.Cli.Services;
 using RCynQ.Cli.Tests.Support;
 using RCynQ.Core.Abstractions.Repositories;
 using RCynQ.Core.Config;
+using RCynQ.Core.Config.Profiles;
 using RCynQ.Core.Enums;
 using RCynQ.Core.Ids;
 using RCynQ.Ssh.Keys.AuthorizedKeys;
@@ -23,6 +26,9 @@ public sealed class NodeResetCommandTests : IDisposable
 {
     /// <summary>The SSH key of the Workstation the node allowed.</summary>
     private const string WORKSTATION_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl rcynq:workstation-1";
+
+    /// <summary>The SSH key of a neighbour both Workstation profiles know.</summary>
+    private const string SHARED_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPBzgtLuBSnvmhyPyE/aR3fT7G5Ynge9cP0KZC9vUVUb rcynq:origin-1";
 
     /// <summary>The temporary folder with the configuration and the data.</summary>
     private readonly string _folder = Directory.CreateTempSubdirectory("rcynq-reset-cli-").FullName;
@@ -123,7 +129,7 @@ public sealed class NodeResetCommandTests : IDisposable
     [Fact]
     public async Task Running_Service_Stops_The_Reset()
     {
-        _service.IsRunningAsync(18555, Arg.Any<CancellationToken>()).Returns(true);
+        _service.IsRunningAsync(18555, "node-1", Arg.Any<CancellationToken>()).Returns(true);
 
         var (code, output, error) = await RunAsync("node-1" + Environment.NewLine, "node", "reset", "--config", _config);
 
@@ -131,6 +137,130 @@ public sealed class NodeResetCommandTests : IDisposable
         error.Should().Contain(TestTexts.English.Format("Cli.Reset.ServiceRunning", 18555));
         output.Should().NotContain(TestTexts.English.Format("Cli.Reset.Prompt", "node-1"));
         AssertNothingRemoved();
+    }
+
+    /// <summary>
+    /// Verifies the reset of an inactive Workstation profile: the key the other profile still needs keeps its line, the
+    /// profile folder goes, and the running service of the other profile does not stop the reset.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Profile_Reset_Keeps_Keys_Of_Other_Profiles()
+    {
+        var catalog = new ProfileCatalog(new ProfileLayout(Path.Combine(_folder, "config"), Path.Combine(_folder, "pdata"), true), TimeProvider.System);
+        var target = catalog.Create("Second", ProfileColor.Green);
+        var active = catalog.Create("Main", ProfileColor.Blue);
+        catalog.SetActive(active.Id);
+        var targetData = SetUpNode(target, "ws-x");
+        SetUpNode(active, "ws-y");
+        _service.IsRunningAsync(18555, "ws-y", Arg.Any<CancellationToken>()).Returns(true);
+        var keys = Path.Combine(_folder, "profiles_authorized_keys");
+        File.WriteAllLines(keys, new[] { $"restrict {WORKSTATION_KEY}", $"restrict {SHARED_KEY}" });
+        var factory = new TestNodeContextFactory((services, path) =>
+        {
+            var ownKeys = path == target.ConfigPath ? new[] { WORKSTATION_KEY, SHARED_KEY } : new[] { SHARED_KEY };
+            var peers = Substitute.For<IPeerRepository>();
+            peers.GetAllAsync(Arg.Any<CancellationToken>()).Returns(ownKeys
+                .Select((key, index) => new PeerDescriptor(new NodeId("peer-" + index), "peer", NodeRole.Origin, "10.8.1.3", 22, "user", sshPublicKey: key))
+                .ToArray());
+            var node = new NodeConfig(new NodeId("ws"), "ws", NodeRole.Workstation, null, "/work");
+            services.AddSingleton(new PeerAccessService(
+                TestTexts.English, node, new SyncBridgeOptions(), peers, new AuthorizedKeysManager(new SshClientOptions { AuthorizedKeysPath = keys })));
+        });
+
+        using var console = new FakeInMemoryConsole();
+        var application = CliHost.CreateApplication(factory, TestTexts.English, console, services => services
+            .AddSingleton(_service)
+            .AddSingleton<IConfigPathResolver>(new ConfigPathResolver(TestTexts.English, catalog)));
+        var code = await application.RunAsync(new[] { "node", "reset", "--profile", "second", "--confirm", "ws-x" }, new Dictionary<string, string>());
+
+        code.Should().Be(0, console.ReadErrorString());
+        factory.ReadOnly.Should().Equal(new[] { active.ConfigPath }, "the other profile is only read: its database is in use by its service");
+        File.ReadAllLines(keys).Should().Equal($"restrict {SHARED_KEY}");
+        Directory.Exists(target.Directory).Should().BeFalse("the profile itself is deleted with its node");
+        Directory.Exists(targetData.Root).Should().BeFalse();
+        File.Exists(active.ConfigPath).Should().BeTrue();
+        catalog.List().Select(profile => profile.Id).Should().Equal(active.Id);
+    }
+
+    /// <summary>
+    /// Verifies that when the keys of another profile cannot be read (its database is busy) the profile is still reset,
+    /// no line leaves authorized_keys, and the user is told.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Busy_Other_Profile_Keeps_Every_Line()
+    {
+        var catalog = new ProfileCatalog(new ProfileLayout(Path.Combine(_folder, "config"), Path.Combine(_folder, "pdata"), true), TimeProvider.System);
+        var target = catalog.Create("Second", ProfileColor.Green);
+        var active = catalog.Create("Main", ProfileColor.Blue);
+        catalog.SetActive(active.Id);
+        SetUpNode(target, "ws-x");
+        SetUpNode(active, "ws-y");
+        var keys = Path.Combine(_folder, "busy_authorized_keys");
+        File.WriteAllLines(keys, new[] { $"restrict {WORKSTATION_KEY}", $"restrict {SHARED_KEY}" });
+        var factory = new TestNodeContextFactory((services, _) =>
+        {
+            var peers = Substitute.For<IPeerRepository>();
+            peers.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new[] { new PeerDescriptor(new NodeId("peer"), "peer", NodeRole.Origin, "10.8.1.3", 22, "user", sshPublicKey: WORKSTATION_KEY) });
+            services.AddSingleton(new PeerAccessService(
+                TestTexts.English, new NodeConfig(new NodeId("ws"), "ws", NodeRole.Workstation, null, "/work"), new SyncBridgeOptions(), peers, new AuthorizedKeysManager(new SshClientOptions { AuthorizedKeysPath = keys })));
+        })
+        {
+            ReadOnlyFailure = new SqliteException("database is locked", 5)
+        };
+
+        using var console = new FakeInMemoryConsole();
+        var application = CliHost.CreateApplication(factory, TestTexts.English, console, services => services
+            .AddSingleton(_service)
+            .AddSingleton<IConfigPathResolver>(new ConfigPathResolver(TestTexts.English, catalog)));
+        var code = await application.RunAsync(new[] { "node", "reset", "--profile", "second", "--confirm", "ws-x" }, new Dictionary<string, string>());
+
+        code.Should().Be(0, console.ReadErrorString());
+        File.ReadAllLines(keys).Should().HaveCount(2);
+        console.ReadOutputString().Should().Contain(TestTexts.English.Format("Reset.AccessFailed", "database is locked").Split('{')[0].Trim());
+        Directory.Exists(target.Directory).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies that when the folder of the reset profile cannot be deleted afterwards the user is told that the node is
+    /// gone and which folder is left, instead of a stack trace that reads as if nothing happened.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Profile_Folder_That_Stays_Is_Reported()
+    {
+        var catalog = new ProfileCatalog(new ProfileLayout(Path.Combine(_folder, "config"), Path.Combine(_folder, "pdata"), true), TimeProvider.System);
+        var target = catalog.Create("Second", ProfileColor.Green);
+        var active = catalog.Create("Main", ProfileColor.Blue);
+        catalog.SetActive(active.Id);
+        var targetData = SetUpNode(target, "ws-x");
+        SetUpNode(active, "ws-y");
+        var keys = Path.Combine(_folder, "left_authorized_keys");
+        File.WriteAllLines(keys, new[] { $"restrict {WORKSTATION_KEY}" });
+        var factory = new TestNodeContextFactory((services, _) =>
+        {
+            var peers = Substitute.For<IPeerRepository>();
+            peers.GetAllAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<PeerDescriptor>());
+            services.AddSingleton(new PeerAccessService(
+                TestTexts.English, new NodeConfig(new NodeId("ws"), "ws", NodeRole.Workstation, null, "/work"), new SyncBridgeOptions(), peers, new AuthorizedKeysManager(new SshClientOptions { AuthorizedKeysPath = keys })));
+        });
+        var stuck = Substitute.For<IProfileCatalog>();
+        stuck.Layout.Returns(catalog.Layout);
+        stuck.ActiveId.Returns(_ => catalog.ActiveId);
+        stuck.List().Returns(_ => catalog.List());
+        stuck.Load(Arg.Any<string>()).Returns(call => catalog.Load(call.Arg<string>()));
+        stuck.When(profiles => profiles.Remove(Arg.Any<string>())).Do(_ => throw new IOException("held by another program"));
+
+        using var console = new FakeInMemoryConsole();
+        var application = CliHost.CreateApplication(factory, TestTexts.English, console, services => services
+            .AddSingleton(_service)
+            .AddSingleton<IConfigPathResolver>(new ConfigPathResolver(TestTexts.English, stuck)));
+        var code = await application.RunAsync(new[] { "node", "reset", "--profile", "second", "--confirm", "ws-x" }, new Dictionary<string, string>());
+
+        code.Should().Be(1);
+        console.ReadErrorString().Trim().Should().Be(TestTexts.English.Format("Cli.Reset.FolderLeft", "ws-x", target.Directory, "held by another program"));
+        Directory.Exists(targetData.Root).Should().BeFalse("the node was reset before the folder failed");
     }
 
     /// <summary>
@@ -157,6 +287,26 @@ public sealed class NodeResetCommandTests : IDisposable
         {
             // Best effort cleanup.
         }
+    }
+
+    /// <summary>
+    /// Makes a profile a configured Workstation with data: its node, the port of the tests and a database.
+    /// </summary>
+    /// <param name="profile">The profile.</param>
+    /// <param name="nodeId">The identifier of its node.</param>
+    /// <returns>The data of the node.</returns>
+    private static AppDataPaths SetUpNode(ProfileInfo profile, string nodeId)
+    {
+        var root = JsonNode.Parse(File.ReadAllText(profile.ConfigPath))!;
+        var section = root[SyncBridgeOptions.SECTION_NAME]!;
+        section["NodeId"] = nodeId;
+        section["ListenPort"] = 18555;
+        File.WriteAllText(profile.ConfigPath, root.ToJsonString());
+
+        var data = AppDataPaths.FromRoot(ConfigLocations.ResolveDataRoot(new SyncBridgeOptions { DataRoot = section["DataRoot"]!.GetValue<string>() }, profile.ConfigPath, null));
+        Directory.CreateDirectory(data.KeysDirectory);
+        File.WriteAllText(data.DatabasePath, "db");
+        return data;
     }
 
     /// <summary>

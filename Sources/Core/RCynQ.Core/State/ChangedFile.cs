@@ -12,4 +12,13 @@ namespace RCynQ.Core.State;
 /// stays in the list until the change is committed, and can still be sent again.
 /// </param>
 /// <param name="Partial">Whether only a part of the changes of the file goes to the peer.</param>
-public sealed record ChangedFile(ChangeKind Kind, string Path, bool AlreadySent, PartialChangeState Partial = PartialChangeState.None);
+/// <param name="PeerVersion">
+/// How the peer came to have this version when <paramref name="AlreadySent"/> is set: sent from here or received from
+/// it; <see cref="PeerVersionKind.None"/> for a pending change.
+/// </param>
+public sealed record ChangedFile(
+    ChangeKind Kind,
+    string Path,
+    bool AlreadySent,
+    PartialChangeState Partial = PartialChangeState.None,
+    PeerVersionKind PeerVersion = PeerVersionKind.None);

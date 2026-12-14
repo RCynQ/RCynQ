@@ -103,9 +103,27 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     public bool HasReset => _reset is not null;
 
     /// <summary>
-    /// Gets a value indicating whether the node can be reset from here: only the service this application started.
+    /// Gets a value indicating whether the node can be reset from here: only the service this application started, and
+    /// not while there are several Workstation profiles.
     /// </summary>
-    public bool CanReset => _reset?.CanReset ?? false;
+    public bool CanReset => (_reset?.CanReset ?? false) && !IsResetLockedByProfiles;
+
+    /// <summary>
+    /// Gets a value indicating whether the reset waits because there are several Workstation profiles: it would take
+    /// lines of <c>authorized_keys</c> another profile still needs; deleting the profile from its card keeps them.
+    /// </summary>
+    public bool IsResetLockedByProfiles { get; private set; }
+
+    /// <summary>
+    /// Locks the reset of the node while there are several Workstation profiles.
+    /// </summary>
+    /// <param name="locked">Whether there are several profiles.</param>
+    public void LockResetForProfiles(bool locked)
+    {
+        IsResetLockedByProfiles = locked;
+        OnPropertyChanged(nameof(IsResetLockedByProfiles));
+        OnPropertyChanged(nameof(CanReset));
+    }
 
     /// <summary>
     /// Gets a value indicating whether the choice of what closing the window does is shown.
@@ -329,7 +347,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     [RelayCommand]
     private async Task ResetNodeAsync()
     {
-        if (_reset is null || !_reset.CanReset)
+        if (_reset is null || !CanReset)
         {
             return;
         }

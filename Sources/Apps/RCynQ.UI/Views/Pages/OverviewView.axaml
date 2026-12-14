@@ -4,10 +4,29 @@
              xmlns:pages="using:RCynQ.UI.ViewModels.Pages"
              xmlns:items="using:RCynQ.UI.ViewModels.Items"
              xmlns:controls="using:RCynQ.UI.Controls"
+             xmlns:profiles="using:RCynQ.UI.Views.Profiles"
              x:Class="RCynQ.UI.Views.Pages.OverviewView"
              x:DataType="pages:OverviewViewModel">
+  <Panel>
   <ScrollViewer>
     <StackPanel Margin="28,22,28,28" Spacing="18">
+
+      <!-- The Workstation profiles: a click switches, the right button edits or deletes, "+" makes a new one. -->
+      <StackPanel Spacing="10" IsVisible="{Binding Profiles.IsVisible, FallbackValue=False}">
+        <profiles:ProfileStrip DataContext="{Binding Profiles}" />
+        <Border Classes="banner info" IsVisible="{Binding Profiles.HasMessage, FallbackValue=False}">
+          <Grid ColumnDefinitions="*,Auto">
+            <SelectableTextBlock Text="{Binding Profiles.Message, FallbackValue=''}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="icon" Padding="4" Margin="8,0,0,0"
+                    Command="{Binding Profiles.DismissMessageCommand, FallbackValue={x:Null}}" ToolTip.Tip="{loc:Loc Common.Hide}">
+              <controls:IconView Classes="small" IconKey="Icon.X" />
+            </Button>
+          </Grid>
+        </Border>
+      </StackPanel>
+
+      <!-- What the profile shows: it leaves toward the chosen card while the profile switches and comes back after. -->
+      <StackPanel x:Name="SlideContent" Spacing="18">
 
       <Grid ColumnDefinitions="*,12,*,12,*">
         <Border Classes="card padded">
@@ -93,6 +112,13 @@
         </Border>
       </StackPanel>
 
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
+
+  <!-- The steps of the switch, over the emptied page: nothing around them moves. -->
+  <controls:ProfileSwitchOverlay DataContext="{Binding Profiles}"
+                                 IsVisible="{Binding IsSwitching, FallbackValue=False}"
+                                 Margin="28,110,28,28" />
+  </Panel>
 </UserControl>

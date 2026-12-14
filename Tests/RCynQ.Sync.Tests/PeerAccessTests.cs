@@ -233,6 +233,35 @@ public sealed class PeerAccessTests : IDisposable
     }
 
     /// <summary>
+    /// Verifies that the keys another Workstation profile still needs keep their lines while the other keys of the node
+    /// go, and that the keys of the node are the ones the revocation would remove.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Revocation_Keeps_The_Keys_Another_Profile_Needs()
+    {
+        var workstation = new NodeConfig(new NodeId("ws-a"), "Workstation", NodeRole.Workstation, null, "/work");
+        var peers = Substitute.For<IPeerRepository>();
+        peers.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new[]
+        {
+            Peer("workstation-1", NodeRole.Workstation, "10.8.1.3", WORKSTATION_KEY),
+            Peer("origin-1", NodeRole.Origin, "10.8.1.4", ORIGIN_KEY),
+        });
+        var path = Path.Combine(_root, "authorized_keys");
+        var lines = new[] { $"restrict {WORKSTATION_KEY}", $"restrict {ORIGIN_KEY}" };
+        await File.WriteAllLinesAsync(path, lines);
+        var service = new PeerAccessService(TestTexts.English, workstation, new SyncBridgeOptions(), peers, new AuthorizedKeysManager(new SshClientOptions { AuthorizedKeysPath = path }));
+        var originBlob = ORIGIN_KEY.Split(' ')[1];
+
+        (await service.CollectKeyBlobsAsync()).Should().BeEquivalentTo(new[] { WORKSTATION_KEY.Split(' ')[1], originBlob });
+
+        var result = await service.RevokeAsync(new HashSet<string>(StringComparer.Ordinal) { originBlob });
+
+        result.Removed.Should().Be(1);
+        (await File.ReadAllLinesAsync(path)).Should().Equal(lines[1]);
+    }
+
+    /// <summary>
     /// Verifies that lines of this node in the file of the Administrators group are left as they are without
     /// administrator rights, and that the result says so only when such lines are there.
     /// </summary>

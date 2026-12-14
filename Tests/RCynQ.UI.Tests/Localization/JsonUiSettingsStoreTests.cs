@@ -48,6 +48,20 @@ public sealed class JsonUiSettingsStoreTests : IDisposable
     }
 
     /// <summary>
+    /// Verifies that writing the language keeps the active Workstation profile the profile catalog stored in the same file.
+    /// </summary>
+    [Fact]
+    public void Set_Keeps_The_Active_Profile()
+    {
+        var path = Path.Combine(_root, "ui-settings.json");
+        File.WriteAllText(path, """{ "ActiveProfile": "aaaa0001" }""");
+
+        new JsonUiSettingsStore(path).Set("language", "de");
+
+        File.ReadAllText(path).Should().Contain("\"ActiveProfile\": \"aaaa0001\"");
+    }
+
+    /// <summary>
     /// Verifies that a missing or damaged file reads as empty and is replaced by the next write.
     /// </summary>
     [Fact]

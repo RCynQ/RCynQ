@@ -1,7 +1,9 @@
 using FluentAssertions;
 using NSubstitute;
+using RCynQ.Core.Api;
 using RCynQ.UI.Enums;
 using RCynQ.UI.Services.Api;
+using RCynQ.UI.Services.Configuration;
 using RCynQ.UI.Services.Connection;
 using RCynQ.UI.Services.Hosting;
 using RCynQ.UI.Tests.Support;
@@ -75,6 +77,50 @@ public sealed class ServiceProcessControllerTests : IDisposable
         start.FileName.Should().Be("dotnet");
         start.Arguments.Should().Equal("RCynQ.Service.dll", "--config", _configPath, "--parent-pid", "777", "--language", "ru");
         start.WorkingDirectory.Should().Be(_root);
+    }
+
+    /// <summary>
+    /// Verifies that after a switch of the Workstation profile the service is started with the configuration of the new
+    /// profile, in its folder.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Starts_With_The_Active_Profile()
+    {
+        _api.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(false, true);
+        var other = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "other")).FullName, "syncbridge.json");
+        File.WriteAllText(other, "{}");
+        var active = new ActiveConfigPath(_configPath);
+        using var controller = Create(new ServiceLaunchCommand("svc", Array.Empty<string>()), active);
+
+        active.Set(other);
+        await controller.EnsureRunningAsync();
+
+        controller.ConfigPath.Should().Be(other);
+        var start = _launcher.Starts.Should().ContainSingle().Subject;
+        start.Arguments.Should().ContainInOrder("--config", other);
+        start.WorkingDirectory.Should().Be(Path.GetDirectoryName(other));
+    }
+
+    /// <summary>
+    /// Verifies that the service of another node on the port (another Workstation profile left running) is not taken for
+    /// the service of this one: the controller waits for the port and then says what is there.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Service_Of_Another_Node_Is_Not_Attached()
+    {
+        File.WriteAllText(_configPath, """{ "SyncBridge": { "NodeId": "ws-a" } }""");
+        _api.IsHealthyAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _api.GetHealthAsync(Arg.Any<CancellationToken>()).Returns(new HealthResponse("ok", "Workstation", "ws-b"));
+        using var controller = Create(new ServiceLaunchCommand("svc", Array.Empty<string>()), startTimeout: TimeSpan.FromMilliseconds(200));
+
+        var result = await controller.EnsureRunningAsync();
+
+        result.Outcome.Should().Be(ServiceStartOutcome.Failed);
+        result.Message.Should().Be(TestTexts.Russian.Format("Host.ForeignService", 1, "ws-b"));
+        controller.Status.Should().NotBe(ServiceControllerStatus.Attached);
+        _launcher.Starts.Should().BeEmpty();
     }
 
     /// <summary>
@@ -201,16 +247,19 @@ public sealed class ServiceProcessControllerTests : IDisposable
     /// Creates the controller under test with short timeouts.
     /// </summary>
     /// <param name="command">The launch command.</param>
+    /// <param name="active">The configuration of the active profile, or <see langword="null"/> for the fixed one of the test.</param>
+    /// <param name="startTimeout">How long a start may take, or <see langword="null"/> for five seconds.</param>
     /// <returns>The controller.</returns>
-    private ServiceProcessController Create(ServiceLaunchCommand? command)
+    private ServiceProcessController Create(ServiceLaunchCommand? command, ActiveConfigPath? active = null, TimeSpan? startTimeout = null)
         => new(
-            TestTexts.Russian, new ServiceConnectionSettings(new Uri("http://127.0.0.1:1/"), string.Empty, ApiTokenProvider.ARGUMENT_SOURCE, _configPath),
+            TestTexts.Russian,
+            new ServiceConnectionSettings(new Uri("http://127.0.0.1:1/"), string.Empty, ApiTokenProvider.ARGUMENT_SOURCE, _configPath) { ActivePath = active },
             _api,
             _launcher,
             command,
             new ServiceControllerOptions
             {
-                StartTimeout = TimeSpan.FromSeconds(5),
+                StartTimeout = startTimeout ?? TimeSpan.FromSeconds(5),
                 StopTimeout = TimeSpan.FromMilliseconds(200),
                 ShutdownRequestTimeout = TimeSpan.FromMilliseconds(200),
                 PollInterval = TimeSpan.FromMilliseconds(10),

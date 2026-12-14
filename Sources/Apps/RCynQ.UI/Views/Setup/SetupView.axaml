@@ -38,7 +38,7 @@
           </StackPanel>
         </Grid>
 
-        <StackPanel>
+        <StackPanel IsVisible="{Binding !IsRoleLocked}">
           <TextBlock Classes="field-label" Text="{loc:Loc Field.NodeRole}" />
           <ComboBox ItemsSource="{Binding Roles}" SelectedItem="{Binding SelectedRole}" />
           <TextBlock Classes="muted" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" Text="{Binding RoleHint}" />

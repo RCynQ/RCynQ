@@ -14,6 +14,8 @@ Un mismo programa cumple tres roles; el rol se elige en la configuración.
 
 Una cadena es `Workstation → Relay(s) → Origin`. Sin Relay, los dos extremos se conectan directamente.
 
+**Perfiles de Workstation.** Una Workstation puede servir a varios trabajos, cada uno con su propio Origin, sus Relay, rutas, repositorios, claves e historial. Un perfil es una configuración de nodo con su propia carpeta de datos. Solo funciona el perfil activo: el cambio detiene el servicio de un perfil y lo inicia con la configuración del otro. El rol pertenece al programa: con dos o más perfiles sigue siendo Workstation. La línea de comandos trabaja con el perfil activo, `--profile <nombre o id>` elige otro, y un `--config` explícito o `RCYNQ_CONFIG` desactiva los perfiles.
+
 ## Regla: el repositorio del Origin solo se lee
 
 - RCynQ nunca hace push ni crea en un repositorio Git de un Origin commits, remotes, ajustes o referencias propios, ni actualiza su índice (Git se ejecuta con `GIT_OPTIONAL_LOCKS=0`).
@@ -102,8 +104,13 @@ El nodo que invita comprueba el ticket, lo consume en un solo paso, importa la t
 
 ```
 <carpeta del programa>/
-  config/syncbridge.json     ajustes del nodo, enlaces, repositorios
+  config/
+    ui-settings.json         ajustes de la aplicación: idioma, ventana, perfil activo
+    profiles/<id>/
+      profile.json           nombre, color y fecha de creación del perfil
+      syncbridge.json        ajustes del nodo, enlaces, repositorios
   data/
+    profiles/<id>/           datos de otro perfil, organizados como abajo
     rcynq.db                 SQLite: pares, enlaces, parches, historial, secretos cifrados (clave de firma)
     keys/                    clave SSH, certificado TLS, token de la API, known_hosts
     patches/  backups/       contenido de los parches y archivos sustituidos por un parche
@@ -113,6 +120,8 @@ El nodo que invita comprueba el ticket, lo consume en un solo paso, importa la t
 ```
 
 Un archivo de configuración escrito por una versión anterior se convierte al iniciar; el original se conserva como `syncbridge.json.bak`.
+
+El primer perfil, «Principal», conserva la carpeta de datos que usaba el nodo; los demás perfiles reciben `data/profiles/<id>`. Fuera de una instalación portátil la configuración está en la carpeta de datos de aplicación del usuario (`%APPDATA%\RCynQ` en Windows) y los datos en la local (`%LOCALAPPDATA%\RCynQ`). En el primer inicio de esta versión la configuración de una versión anterior pasa al perfil «Principal» y sus datos se quedan donde están. Sus rutas relativas se reescriben para que nombren los mismos archivos, y una copia queda junto a una copia de seguridad anterior: `syncbridge.json.bak`, o `syncbridge.json.1.bak` si ese nombre ya está ocupado. Las líneas de `authorized_keys` escritas por invitaciones de la versión anterior nombran el archivo antiguo y llegan al perfil activo. Dos procesos de RCynQ que arrancan a la vez se turnan mediante el archivo `profiles.lock` de la carpeta de configuración. Las carpetas borradas en el disco se tratan al iniciar: sin ningún perfil se crea un nuevo «Principal» y se abre su configuración inicial; si falta el perfil activo, se abre el primero que queda.
 
 ## Proyectos
 

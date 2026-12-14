@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using RCynQ.Core.IO;
 
 namespace RCynQ.UI.Services.Configuration;
 
@@ -70,22 +71,7 @@ public sealed class JsonUiSettingsStore : IUiSettingsStore
         {
             var root = ReadRoot();
             root[key] = value;
-
-            var directory = Path.GetDirectoryName(FilePath)!;
-            Directory.CreateDirectory(directory);
-            var temp = Path.Combine(directory, $".{FILE_NAME}.{Guid.NewGuid():N}.tmp");
-            try
-            {
-                File.WriteAllText(temp, root.ToJsonString(_json));
-                File.Move(temp, FilePath, overwrite: true);
-            }
-            finally
-            {
-                if (File.Exists(temp))
-                {
-                    File.Delete(temp);
-                }
-            }
+            AtomicFile.WriteAllText(FilePath, root.ToJsonString(_json));
         }
     }
 

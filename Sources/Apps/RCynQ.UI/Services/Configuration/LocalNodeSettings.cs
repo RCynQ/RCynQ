@@ -11,20 +11,22 @@ public sealed class LocalNodeSettings : ILocalNodeSettings
     /// <summary>The localizer of the messages.</summary>
     private readonly ILocalizer _localizer;
 
+    /// <summary>The configuration file of the active profile.</summary>
+    private readonly IActiveConfigPath _configPath;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="LocalNodeSettings"/> class.
     /// </summary>
     /// <param name="localizer">The localizer of the messages.</param>
-    /// <param name="configPath">The path of the configuration file.</param>
-    public LocalNodeSettings(ILocalizer localizer, string configPath)
+    /// <param name="configPath">The configuration file of the active profile.</param>
+    public LocalNodeSettings(ILocalizer localizer, IActiveConfigPath configPath)
     {
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
-        ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
-        ConfigPath = configPath;
+        _configPath = configPath ?? throw new ArgumentNullException(nameof(configPath));
     }
 
     /// <inheritdoc />
-    public string ConfigPath { get; }
+    public string ConfigPath => _configPath.ConfigPath;
 
     /// <inheritdoc />
     public SyncBridgeOptions? Read() => LocalConfigFile.TryLoad(ConfigPath);

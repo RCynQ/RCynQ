@@ -40,6 +40,22 @@ public sealed class RoleAndNodesViewModelTests
     }
 
     /// <summary>
+    /// Verifies that the role cannot change while there are several Workstation profiles, and says why.
+    /// </summary>
+    [Fact]
+    public void Role_Is_Locked_With_Two_Profiles()
+    {
+        var page = new RoleAndNodesViewModel(TestTexts.Russian, _api, _dialogs);
+        page.IsRoleEditable.Should().BeTrue();
+        page.RoleLockedReason.Should().BeNull();
+
+        page.LockRole(true);
+
+        page.IsRoleEditable.Should().BeFalse();
+        page.RoleLockedReason.Should().Be(TestTexts.Russian.Get("Profile.RoleLocked"));
+    }
+
+    /// <summary>
     /// Verifies the chain node rows and their statuses.
     /// </summary>
     /// <returns>A task representing the test.</returns>

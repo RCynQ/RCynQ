@@ -3,6 +3,7 @@ using NSubstitute;
 using RCynQ.Core.Api;
 using RCynQ.UI.Services.Api;
 using RCynQ.UI.Services.Dialogs;
+using RCynQ.UI.Services.Reset;
 using RCynQ.UI.Services.Shell;
 using RCynQ.UI.Tests.Support;
 using RCynQ.UI.ViewModels;
@@ -186,6 +187,24 @@ public sealed class SettingsViewModelTests
         await Task.Yield();
         settings.AutoClean.Should().BeFalse("the node still keeps the data");
         settings.ErrorMessage.Should().Be("cannot write");
+    }
+
+    /// <summary>
+    /// Verifies that with several Workstation profiles the node cannot be reset from the settings: the reset would take
+    /// lines of authorized_keys another profile still needs, while the deletion of a profile keeps them.
+    /// </summary>
+    [Fact]
+    public void Reset_Is_Locked_With_Several_Profiles()
+    {
+        var reset = Substitute.For<INodeResetCoordinator>();
+        reset.CanReset.Returns(true);
+        var page = new SettingsViewModel(TestTexts.Russian, new LanguageViewModel(TestTexts.Russian, new FakeLanguageService()), _api, _dialogs, reset: reset);
+        page.CanReset.Should().BeTrue();
+
+        page.LockResetForProfiles(true);
+
+        page.CanReset.Should().BeFalse();
+        page.IsResetLockedByProfiles.Should().BeTrue();
     }
 
     /// <summary>

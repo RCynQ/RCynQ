@@ -2,8 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using RCynQ.Core.Config;
 using RCynQ.Core.Config.Legacy;
+using RCynQ.Core.Config.Profiles;
 using RCynQ.Core.Enums;
 using RCynQ.Core.Exceptions;
+using RCynQ.Core.IO;
 using RCynQ.Localization;
 
 namespace RCynQ.Sync.Configuration;
@@ -34,12 +36,107 @@ public static class ConfigurationFileEditor
     };
 
     /// <summary>
-    /// Resolves the configuration file path with <see cref="ConfigLocations.Resolve"/>: explicit path,
-    /// <see cref="ENVIRONMENT_VARIABLE"/>, <c>./syncbridge.json</c> when it exists, then the per-user file.
+    /// Resolves the configuration file path: an explicit path, <see cref="ENVIRONMENT_VARIABLE"/> or
+    /// <c>./syncbridge.json</c> are used as they are; otherwise the configuration of a Workstation profile, the active
+    /// one unless another is named.
     /// </summary>
     /// <param name="explicitPath">The explicitly requested path, or <see langword="null"/>.</param>
+    /// <param name="localizer">Names the default profile when the profiles have to be made.</param>
+    /// <param name="profile">The name or identifier of a profile, or <see langword="null"/> for the active one.</param>
     /// <returns>The full path.</returns>
-    public static string ResolvePath(string? explicitPath) => ConfigLocations.Resolve(explicitPath);
+    /// <exception cref="SyncBridgeException">There is no profile of that name, or a profile is named where the
+    /// configuration is chosen without profiles.</exception>
+    public static string ResolvePath(string? explicitPath, ILocalizer localizer, string? profile = null)
+    {
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        var layout = ConfigLocations.ResolveProfileLayout(null);
+        return ResolvePath(explicitPath, layout is null ? null : new ProfileCatalog(layout, TimeProvider.System), profile, localizer);
+    }
+
+    /// <summary>
+    /// Resolves the configuration file path with the profiles given: an explicit path is used as it is, except the
+    /// configuration of a version without profiles that has since moved into a profile; without profiles the
+    /// configuration is <see cref="ENVIRONMENT_VARIABLE"/> or <c>./syncbridge.json</c>; otherwise it is the configuration of
+    /// a Workstation profile, the active one unless another is named.
+    /// </summary>
+    /// <param name="explicitPath">The explicitly requested path, or <see langword="null"/>.</param>
+    /// <param name="catalog">The profiles, or <see langword="null"/> when the configuration is chosen without them.</param>
+    /// <param name="profile">The name or identifier of a profile, or <see langword="null"/> for the active one.</param>
+    /// <param name="localizer">Names the default profile when the profiles have to be made.</param>
+    /// <returns>The full path.</returns>
+    /// <exception cref="SyncBridgeException">There is no profile of that name, or a profile is named where the
+    /// configuration is chosen without profiles.</exception>
+    public static string ResolvePath(string? explicitPath, IProfileCatalog? catalog, string? profile, ILocalizer localizer)
+    {
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        // A profile named where profiles are off would be passed over, and the command would work with another node.
+        var hasExplicitPath = !string.IsNullOrWhiteSpace(explicitPath);
+        if (!string.IsNullOrWhiteSpace(profile) && (hasExplicitPath || catalog is null))
+        {
+            throw LocalizedError.Create(message => new SyncBridgeException(message), "Cli.Profile.WithConfig");
+        }
+
+        if (hasExplicitPath)
+        {
+            return MovedIntoProfile(Path.GetFullPath(explicitPath!), catalog, localizer);
+        }
+
+        return catalog is null ? ConfigLocations.Resolve(null) : ResolveProfilePath(catalog, profile, localizer);
+    }
+
+    /// <summary>
+    /// Leads the configuration file of a version without profiles, gone since it moved into the first profile, to the
+    /// active profile: lines an invitation of that version wrote into <c>authorized_keys</c> still name it. Any other
+    /// path is used as it is.
+    /// </summary>
+    /// <param name="fullPath">The full explicit path.</param>
+    /// <param name="catalog">The profiles, or <see langword="null"/>.</param>
+    /// <param name="localizer">Names the default profile when the profiles have to be made.</param>
+    /// <returns>The path to use.</returns>
+    private static string MovedIntoProfile(string fullPath, IProfileCatalog? catalog, ILocalizer localizer)
+    {
+        if (catalog is null ||
+            File.Exists(fullPath) ||
+            !FilePaths.Same(fullPath, catalog.Layout.LegacyConfigPath) ||
+            catalog.List().Count == 0)
+        {
+            return fullPath;
+        }
+
+        return ResolveProfilePath(catalog, null, localizer);
+    }
+
+    /// <summary>
+    /// Finds the configuration of a Workstation profile, bringing the profiles to a usable state first.
+    /// </summary>
+    /// <param name="catalog">The profiles.</param>
+    /// <param name="profile">The name (without regard to case) or identifier of a profile, or <see langword="null"/> for the active one.</param>
+    /// <param name="localizer">Names the default profile when the profiles have to be made.</param>
+    /// <returns>The full path of the configuration of the profile.</returns>
+    /// <exception cref="SyncBridgeException">There is no profile of that name; the message lists the profiles there are.</exception>
+    public static string ResolveProfilePath(IProfileCatalog catalog, string? profile, ILocalizer localizer)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(localizer);
+
+        var state = catalog.Load(localizer.Get("Profile.DefaultName"));
+        if (string.IsNullOrWhiteSpace(profile))
+        {
+            return state.Active.ConfigPath;
+        }
+
+        var wanted = profile.Trim();
+        var found = state.Profiles.FirstOrDefault(candidate => string.Equals(candidate.Id, wanted, StringComparison.Ordinal)) ??
+            state.Profiles.FirstOrDefault(candidate => string.Equals(candidate.Name, wanted, StringComparison.CurrentCultureIgnoreCase));
+        return found?.ConfigPath ??
+            throw LocalizedError.Create(
+                message => new SyncBridgeException(message),
+                "Cli.Profile.NotFound",
+                wanted,
+                string.Join(", ", state.Profiles.Select(candidate => candidate.Name)));
+    }
 
     /// <summary>
     /// Loads the options from a configuration file.

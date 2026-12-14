@@ -31,6 +31,7 @@
             Background="{StaticResource NavBackgroundBrush}"
             BorderBrush="{StaticResource DividerBrush}"
             BorderThickness="0,0,0,1">
+      <Panel>
       <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="10,6,10,0">
         <ItemsControl ItemsSource="{Binding Tabs}" ClipToBounds="True">
           <ItemsControl.ItemsPanel>
@@ -91,6 +92,7 @@
                     ItemsSource="{Binding Repositories.Items}"
                     SelectedItem="{Binding Repositories.Selected, Mode=TwoWay}"
                     IsEnabled="{Binding !Repositories.IsBusy}"
+                    IsHitTestVisible="{Binding !IsSwitchingProfile}"
                     ToolTip.Tip="{loc:Loc Repos.SwitcherTip}"
                     AutomationProperties.Name="{loc:Loc Repos.Title}">
             <ComboBox.ItemTemplate>
@@ -114,6 +116,11 @@
           <controls:IconView IconKey="Icon.Refresh" />
         </Button>
       </Grid>
+      <!-- While the Workstation profile switches a line in its colour runs under the tabs. -->
+      <ProgressBar Classes="thin" VerticalAlignment="Bottom" IsIndeterminate="True"
+                   Foreground="{DynamicResource ProfileAccentBrush}"
+                   IsVisible="{Binding IsSwitchingProfile}" />
+      </Panel>
     </Border>
 
     <!-- Messages: service start problems and messages of the current page -->
@@ -160,11 +167,24 @@
           </Button>
         </Grid>
       </Border>
-      <Border Classes="banner error" Margin="28,14,28,0" IsVisible="{Binding HasStartupError}">
+      <Border Classes="banner warning" Margin="28,14,28,0" IsVisible="{Binding HasProfileNotice}">
         <Grid ColumnDefinitions="Auto,*,Auto">
+          <controls:IconView IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" Margin="0,0,10,0" VerticalAlignment="Top" />
+          <TextBlock Grid.Column="1" Text="{Binding ProfileNotice}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Grid.Column="2" Classes="icon" Padding="4" Margin="8,0,0,0" Command="{Binding DismissProfileNoticeCommand}" ToolTip.Tip="{loc:Loc Common.Hide}">
+            <controls:IconView Classes="small" IconKey="Icon.X" />
+          </Button>
+        </Grid>
+      </Border>
+      <Border Classes="banner error" Margin="28,14,28,0" IsVisible="{Binding HasStartupError}">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
           <controls:IconView IconKey="Icon.Alert" Foreground="{StaticResource DangerBrush}" Margin="0,0,10,0" />
           <SelectableTextBlock Grid.Column="1" Text="{Binding StartupError}" TextWrapping="Wrap" VerticalAlignment="Center" />
           <Button Grid.Column="2" Classes="outline" Margin="8,0,0,0" Padding="10,4" MinHeight="28" Content="{loc:Loc Common.Retry}" Command="{Binding RefreshCommand}" />
+          <!-- A new profile that did not start: the way back to the profile the switch came from. -->
+          <Button Grid.Column="3" Classes="accent" Margin="8,0,0,0" Padding="10,4" MinHeight="28"
+                  IsVisible="{Binding ReturnProfile, Converter={x:Static ObjectConverters.IsNotNull}}"
+                  Content="{Binding ReturnText}" Command="{Binding ReturnToProfileCommand}" />
         </Grid>
       </Border>
       <Border Classes="banner error" Margin="28,14,28,0" IsVisible="{Binding CurrentPage.HasError, FallbackValue=False}">
@@ -198,13 +218,18 @@
 
     <!-- First-run setup -->
     <ContentControl Grid.Row="0" Grid.RowSpan="3" Content="{Binding Setup}" IsVisible="{Binding IsSetupVisible}" />
+    <!-- The setup of a new profile can be left: back to the profile the switch came from. -->
+    <Button Grid.Row="0" Grid.RowSpan="3" Classes="outline"
+            HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16" Padding="10,4" MinHeight="28"
+            IsVisible="{Binding IsSetupReturnVisible}"
+            Content="{Binding ReturnText}" Command="{Binding ReturnToProfileCommand}" />
 
     <!-- Page -->
     <Panel Grid.Row="2" IsVisible="{Binding !IsSetupVisible}">
       <ContentControl Content="{Binding CurrentPage}" />
       <ProgressBar Classes="thin" VerticalAlignment="Top" IsIndeterminate="True" IsVisible="{Binding CurrentPage.IsBusy, FallbackValue=False}" />
       <!-- While the service starts the page has nothing to show yet: a ring says that the work is going on. -->
-      <Border Background="{StaticResource WindowBackgroundBrush}" IsVisible="{Binding IsStarting}">
+      <Border Background="{StaticResource WindowBackgroundBrush}" IsVisible="{Binding IsStartingShown}">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14">
           <Arc Classes="spinner" HorizontalAlignment="Center" />
           <TextBlock Classes="secondary" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding ConnectionText}" />

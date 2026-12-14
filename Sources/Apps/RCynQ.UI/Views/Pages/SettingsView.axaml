@@ -177,7 +177,15 @@
             <StackPanel Spacing="6" Margin="0,0,16,0">
               <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{loc:Loc Reset.Title}" />
               <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Settings.Danger.Hint}" />
-              <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !CanReset}" Text="{loc:Loc Settings.Danger.NotManaged}" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding IsResetLockedByProfiles}" Text="{loc:Loc Profile.ResetLocked}" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Settings.Danger.NotManaged}">
+                <TextBlock.IsVisible>
+                  <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="!CanReset" />
+                    <Binding Path="!IsResetLockedByProfiles" />
+                  </MultiBinding>
+                </TextBlock.IsVisible>
+              </TextBlock>
             </StackPanel>
             <Button Grid.Column="1" Classes="danger" VerticalAlignment="Center" Content="{loc:Loc Reset.Button}"
                     IsEnabled="{Binding CanReset}" Command="{Binding ResetNodeCommand}" />

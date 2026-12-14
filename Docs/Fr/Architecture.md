@@ -14,6 +14,8 @@ Un seul programme remplit trois rôles ; le rôle est choisi dans la configurati
 
 Une chaîne est `Workstation → Relay(s) → Origin`. Sans Relay, les deux extrémités se connectent directement.
 
+**Profils de Workstation.** Une Workstation peut servir plusieurs travaux, chacun avec son propre Origin, ses Relay, ses routes, ses dépôts, ses clés et son historique. Un profil est une configuration de nœud avec son propre dossier de données. Seul le profil actif fonctionne : un changement arrête le service d'un profil et le démarre avec la configuration de l'autre. Le rôle appartient au programme : avec deux profils ou plus, il reste Workstation. La ligne de commande travaille avec le profil actif, `--profile <nom ou id>` en choisit un autre, et un `--config` explicite ou `RCYNQ_CONFIG` désactive les profils.
+
 ## Règle : le dépôt de l'Origin est seulement lu
 
 - RCynQ ne pousse jamais et ne crée dans un dépôt Git d'un Origin ni commit, ni remote, ni réglage, ni référence qui lui soient propres ; il ne rafraîchit pas son index (Git tourne avec `GIT_OPTIONAL_LOCKS=0`).
@@ -102,8 +104,13 @@ Le nœud qui invite vérifie le ticket, le consomme en une seule étape, importe
 
 ```
 <dossier du programme>/
-  config/syncbridge.json     réglages du nœud, liaisons, dépôts
+  config/
+    ui-settings.json         réglages de l'application : langue, fenêtre, profil actif
+    profiles/<id>/
+      profile.json           nom, couleur et date de création du profil
+      syncbridge.json        réglages du nœud, liaisons, dépôts
   data/
+    profiles/<id>/           données d'un autre profil, organisées comme ci-dessous
     rcynq.db                 SQLite : pairs, liaisons, patchs, historique, secrets chiffrés (clé de signature)
     keys/                    clé SSH, certificat TLS, jeton de l'API, known_hosts
     patches/  backups/       contenu des patchs et fichiers remplacés par un patch
@@ -113,6 +120,8 @@ Le nœud qui invite vérifie le ticket, le consomme en une seule étape, importe
 ```
 
 Un fichier de configuration écrit par une version antérieure est converti au démarrage ; l'original est conservé sous le nom `syncbridge.json.bak`.
+
+Le premier profil, « Principal », garde le dossier de données que le nœud utilisait ; les autres profils reçoivent `data/profiles/<id>`. Hors installation portable, la configuration se trouve dans le dossier des données d'application de l'utilisateur (`%APPDATA%\RCynQ` sous Windows) et les données dans le dossier local (`%LOCALAPPDATA%\RCynQ`). Au premier démarrage de cette version, la configuration d'une version antérieure passe dans le profil « Principal » et ses données restent où elles sont. Ses chemins relatifs sont réécrits pour désigner les mêmes fichiers, et une copie reste à côté d'une sauvegarde antérieure : `syncbridge.json.bak`, ou `syncbridge.json.1.bak` si ce nom est déjà pris. Les lignes de `authorized_keys` écrites par des invitations de la version antérieure désignent l'ancien fichier et atteignent le profil actif. Deux processus RCynQ qui démarrent en même temps passent l'un après l'autre grâce au fichier `profiles.lock` du dossier de configuration. Les dossiers supprimés sur le disque sont traités au démarrage : sans aucun profil, un nouveau « Principal » est créé et sa configuration initiale s'ouvre ; si le profil actif a disparu, le premier qui reste s'ouvre.
 
 ## Projets
 

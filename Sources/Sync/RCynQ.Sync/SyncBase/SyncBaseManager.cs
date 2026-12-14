@@ -369,7 +369,7 @@ public sealed class SyncBaseManager
                     continue;
                 }
 
-                listed.TryAdd(path, new ChangedFile(kind, path, true));
+                listed.TryAdd(path, new ChangedFile(kind, path, true, PeerVersion: PeerVersionKind.Unknown));
             }
         }
 

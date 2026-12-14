@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:RCynQ.UI.ViewModels.Profiles"
+             x:Class="RCynQ.UI.Controls.ProfileSwitchOverlay"
+             x:DataType="vm:ProfilesViewModel"
+             IsHitTestVisible="False">
+  <!-- Over the emptied page: the step, "step N of M" and a dot per step, filled up to the current one. -->
+  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
+    <TextBlock HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" FontSize="14"
+               Text="{Binding Progress.Text, FallbackValue=''}" />
+    <TextBlock Classes="muted" HorizontalAlignment="Center" FontSize="11" Text="{Binding ProgressCountText}" />
+    <StackPanel x:Name="Dots" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="6" Margin="0,4,0,0" />
+  </StackPanel>
+</UserControl>

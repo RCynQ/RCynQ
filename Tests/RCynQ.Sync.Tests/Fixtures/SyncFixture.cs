@@ -456,8 +456,9 @@ public sealed class SyncFixture : IDisposable
     /// Creates a state tracker of <see cref="WorkstationNode"/> or <see cref="OriginNode"/>.
     /// </summary>
     /// <param name="node">Either node.</param>
+    /// <param name="patches">The history of the patches of the node, or <see langword="null"/> for none.</param>
     /// <returns>The tracker.</returns>
-    public StateTracker CreateTracker(NodeConfig node)
+    public StateTracker CreateTracker(NodeConfig node, IPatchRepository? patches = null)
         => new(
             StateStore,
             new DefaultFileManifestBuilder(new SnapshotFilter()),
@@ -467,7 +468,8 @@ public sealed class SyncFixture : IDisposable
             TimeProvider.System,
             SyncBaseOf(node),
             LockOf(node),
-            partials: node.Id == WorkstationNode.Id ? WorkstationPartials : null);
+            partials: node.Id == WorkstationNode.Id ? WorkstationPartials : null,
+            patches: patches);
 
     /// <summary>
     /// Creates a sync base manager.

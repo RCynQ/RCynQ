@@ -10,6 +10,7 @@ using RCynQ.UI.Enums;
 using RCynQ.UI.Services.Api;
 using RCynQ.UI.ViewModels.Formatting;
 using RCynQ.UI.ViewModels.Items;
+using RCynQ.UI.ViewModels.Profiles;
 
 namespace RCynQ.UI.ViewModels.Pages;
 
@@ -36,6 +37,10 @@ public sealed partial class OverviewViewModel : PageViewModelBase
     /// <summary>The node role.</summary>
     [ObservableProperty]
     private string _roleText = "—";
+
+    /// <summary>The cards of the Workstation profiles, or <see langword="null"/> without profiles.</summary>
+    [ObservableProperty]
+    private ProfilesViewModel? _profiles;
 
     /// <summary>The node name.</summary>
     [ObservableProperty]

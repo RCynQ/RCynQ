@@ -91,6 +91,11 @@ public sealed partial class RoleAndNodesViewModel : PageViewModelBase
     [ObservableProperty]
     private bool _isDirty;
 
+    /// <summary>Whether the role can change: not while there are several Workstation profiles.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RoleLockedReason))]
+    private bool _isRoleEditable = true;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="RoleAndNodesViewModel"/> class.
     /// </summary>
@@ -209,6 +214,18 @@ public sealed partial class RoleAndNodesViewModel : PageViewModelBase
         ArgumentNullException.ThrowIfNull(state);
         Nodes.FirstOrDefault(node => node.LinkId == state.LinkId)?.ApplyState(state);
     }
+
+    /// <summary>
+    /// Gets why the role cannot change, shown on the disabled choice, or <see langword="null"/> when it can.
+    /// </summary>
+    public string? RoleLockedReason => IsRoleEditable ? null : Localizer.Get("Profile.RoleLocked");
+
+    /// <summary>
+    /// Locks the choice of the role while there are several Workstation profiles: the role belongs to the program, and
+    /// only a Workstation has profiles.
+    /// </summary>
+    /// <param name="locked">Whether the role is locked.</param>
+    public void LockRole(bool locked) => IsRoleEditable = !locked;
 
     /// <summary>
     /// Tracks unsaved role changes.

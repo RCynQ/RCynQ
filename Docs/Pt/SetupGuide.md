@@ -264,18 +264,30 @@ Linha de comandos: `rcynq patch list`, `rcynq patch resolve <id> --policy KeepLo
 
 **Fechar a janela.** No Windows e no macOS, fechar a janela apenas a oculta: o nó continua a funcionar, e o ícone do RCynQ na área de notificação (na barra de menus no macOS) devolve a janela. **Sair** no menu do ícone termina o RCynQ juntamente com o seu serviço. Voltar a iniciar o RCynQ enquanto está a funcionar mostra a mesma janela. **Definições → Janela** desliga isto. No Linux está desligado até o ligar: o ícone só aparece num ambiente de trabalho que mostre ícones da bandeja (no GNOME, com a extensão AppIndicator).
 
-**Mudar o papel.** **Papel e nós → Papel do nó** muda o papel e o caminho do nó; o serviço reinicia com eles.
+**Mudar o papel.** **Papel e nós → Papel do nó** muda o papel e o caminho do nó; o serviço reinicia com eles. Com dois ou mais perfis de Workstation o papel não pode mudar: elimine primeiro os perfis a mais.
 
 **Recomeçar.** **Definições → Zona de perigo → Eliminar dados do nó…** elimina a configuração, as chaves, a base de dados, os patches, o histórico e os registos do nó, e as suas linhas no `authorized_keys`, assim que escrever o identificador do nó. Os repositórios, as definições da aplicação, o servidor SSH e a regra da firewall mantêm-se. Depois abre-se a configuração inicial, onde se pode escolher qualquer papel. Os vizinhos continuam a conhecer o nó antigo: remova lá a sua ligação e volte a ligar.
 
 Linha de comandos, com o RCynQ fechado: `rcynq node reset`. Mostra o que é eliminado e o que se mantém, e pede o identificador do nó; `--confirm <node-id>` dá-o antecipadamente, para scripts.
+
+## 16. Vários trabalhos: perfis de Workstation
+
+Uma Workstation pode trabalhar para vários trabalhos, cada um com o seu Origin. Os cartões no topo de **Resumo** são os perfis; o ativo tem o contorno da sua cor.
+
+- **Novo perfil:** o cartão **+**. Dê-lhe um nome e uma cor. O RCynQ muda para ele e abre a configuração inicial: o papel continua Workstation, e o identificador de nó proposto termina com o identificador do perfil, para que os Origin distingam os perfis. Depois ligue-o como nas secções 3–6 ou com um convite. Até a configuração terminar, o botão em cima à esquerda volta ao perfil anterior.
+- **Mudar:** clique num cartão. O RCynQ espera que termine um envio, uma receção ou um Pull, para o serviço do perfil ativo e inicia o do outro. Só o perfil ativo funciona; um perfil em repouso não perde nada, porque a Workstation consulta ela própria o seu Origin.
+- **Editar:** clique direito num cartão → **Editar**: nome e cor.
+- **Eliminar:** clique direito num cartão → **Eliminar** e escreva o nome do perfil. As ligações, a lista de repositórios, as chaves, a base de dados e as suas linhas em `authorized_keys` são eliminadas, exceto as que outro perfil ainda precisa; as cópias de trabalho ficam. O perfil ativo e o único perfil não podem ser eliminados. O Origin e os Relay do perfil continuam a conhecer a sua chave: remova-o também lá.
+- **Papel:** com dois ou mais perfis o papel não pode mudar.
+- **Linha de comandos:** `rcynq` trabalha com o perfil ativo; `--profile <nome ou id>` escolhe outro, por exemplo `rcynq status --profile Trabalho`. `rcynq node reset --profile <nome>` elimina um perfil inativo com o seu nó. `--profile` não pode ser combinado com `--config` nem com `RCYNQ_CONFIG`.
+- **Os convites** só chegam a um perfil enquanto ele está ativo.
 
 ## Atualizar a partir de uma versão anterior
 
 As versões anteriores chamavam aos papéis Source, Mediator e Dest. Agora são Workstation, Relay e Origin.
 
 1. Atualize **todos** os nós ao mesmo tempo: as versões antigas e novas não se entendem.
-2. Inicie cada nó. A sua configuração é convertida sozinha; o ficheiro anterior fica guardado como `syncbridge.json.bak`.
+2. Inicie cada nó. A sua configuração é convertida sozinha; o ficheiro anterior fica guardado como `syncbridge.json.bak`. Passa para o perfil «Principal»; os seus dados ficam onde estão. Os caminhos relativos que contém são reescritos para indicarem os mesmos ficheiros; se `syncbridge.json.bak` já existir, a cópia chama-se `syncbridge.json.1.bak`.
 3. Nos nós com servidor SSH prima uma vez **Papel e nós → Permitir ligações de nós**. Isso reescreve as linhas de chaves antigas, que permitiam mais do que agora é necessário.
 
 ## Se algo não funcionar

@@ -1,6 +1,7 @@
 using System.Net;
 using FluentAssertions;
 using RCynQ.UI.Services.Api;
+using RCynQ.UI.Services.Configuration;
 using RCynQ.UI.Services.Connection;
 using RCynQ.UI.Tests.Support;
 
@@ -39,6 +40,25 @@ public sealed class ApiTokenHandlerTests : IDisposable
     }
 
     /// <summary>
+    /// Verifies that after a switch of the Workstation profile the token is read from the data folder of the new profile,
+    /// not kept from the old one.
+    /// </summary>
+    [Fact]
+    public void Token_Follows_The_Active_Profile()
+    {
+        var first = WriteProfile("first", "token-a");
+        var second = WriteProfile("second", "token-b");
+        var active = new ActiveConfigPath(first);
+        var settings = new ServiceConnectionSettings(new Uri("http://127.0.0.1:1/"), string.Empty, "unused", first) { IsTokenFileDerived = true, ActivePath = active };
+        var tokens = new ApiTokenProvider(settings);
+        tokens.GetToken().Should().Be("token-a");
+
+        active.Set(second);
+
+        tokens.GetToken().Should().Be("token-b");
+    }
+
+    /// <summary>
     /// Verifies that an explicitly passed token is never replaced by file contents.
     /// </summary>
     [Fact]
@@ -50,6 +70,22 @@ public sealed class ApiTokenHandlerTests : IDisposable
 
         tokens.IsFileBacked.Should().BeFalse();
         tokens.GetToken().Should().Be("explicit");
+    }
+
+    /// <summary>
+    /// Writes the configuration of a profile with its own data folder and API token.
+    /// </summary>
+    /// <param name="name">The folder of the profile.</param>
+    /// <param name="token">The token in its data folder.</param>
+    /// <returns>The configuration file.</returns>
+    private string WriteProfile(string name, string token)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
+        var config = Path.Combine(folder, "syncbridge.json");
+        File.WriteAllText(config, """{ "SyncBridge": { "NodeId": "ws", "DataRoot": "data" } }""");
+        var keys = Directory.CreateDirectory(Path.Combine(folder, "data", "keys")).FullName;
+        File.WriteAllText(Path.Combine(keys, "api.token"), token);
+        return config;
     }
 
     /// <summary>
