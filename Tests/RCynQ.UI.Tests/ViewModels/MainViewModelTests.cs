@@ -19,6 +19,7 @@ using RCynQ.UI.ViewModels;
 using RCynQ.UI.ViewModels.Navigation;
 using RCynQ.UI.ViewModels.Pages;
 using RCynQ.UI.ViewModels.Profiles;
+using RCynQ.UI.ViewModels.Repositories;
 using RCynQ.UI.ViewModels.Setup;
 
 namespace RCynQ.UI.Tests.ViewModels;
@@ -242,6 +243,166 @@ public sealed class MainViewModelTests : IDisposable
         main.ActiveProfile.Should().Be(second);
         main.ProfileNotice.Should().BeNull();
         main.HasProfileNotice.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies that the tabs stay where they are while the profile switches: neither the strip, nor the "…" menu, nor a
+    /// link of a page leaves the page the switch is shown on; afterwards they work again.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Tabs_Stay_While_The_Profile_Switches()
+    {
+        _api.GetConfigAsync(Arg.Any<CancellationToken>()).Returns(TestData.Config(NodeRole.Relay));
+        var switcher = Substitute.For<IProfileSwitcher>();
+        var main = Create(switcher);
+        await main.InitializeAsync();
+        var first = new ProfileInfo("aaaa0001", "Main", ProfileColor.Blue, DateTimeOffset.UnixEpoch, _root);
+        var second = new ProfileInfo("aaaa0002", "Work", ProfileColor.Green, DateTimeOffset.UnixEpoch, Path.Combine(_root, "work"));
+        main.ActiveProfile = first;
+        var finish = new TaskCompletionSource<ProfileSwitchResult>();
+        switcher.SwitchAsync(first, second, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(finish.Task);
+        var overview = main.SelectedTab;
+        var other = main.Tabs.First(tab => tab.IsAvailable && tab != overview);
+
+        var switching = main.SwitchProfileAsync(second);
+        main.SelectTabCommand.CanExecute(other).Should().BeFalse();
+        main.RefreshCommand.CanExecute(null).Should().BeFalse("a refresh would start the service the switch is replacing");
+        main.SelectTabCommand.Execute(other);
+        main.Navigate(other.Key);
+
+        main.SelectedTab.Should().BeSameAs(overview);
+
+        finish.SetResult(new ProfileSwitchResult(true, null));
+        await switching;
+        main.SelectTabCommand.CanExecute(other).Should().BeTrue();
+        main.SelectTabCommand.Execute(other);
+        main.SelectedTab.Should().BeSameAs(other);
+    }
+
+    /// <summary>
+    /// Verifies that the requests still on their way to the service of the profile left (the check of the links, the
+    /// question to the Origin), which fail when that service stops, show no error: neither during the switch nor on the
+    /// new profile, also when they fail after it loaded.
+    /// </summary>
+    /// <param name="failsAfterLoad">Whether the requests fail after the window loaded the new profile.</param>
+    /// <returns>A task representing the test.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Requests_Cut_Off_By_The_Switch_Show_No_Error(bool failsAfterLoad)
+    {
+        _api.GetConfigAsync(Arg.Any<CancellationToken>()).Returns(TestData.Config(NodeRole.Workstation));
+        _api.GetStateSummaryAsync(Arg.Any<CancellationToken>()).Returns(TestData.Status());
+        _api.GetLinksAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<LinkDto>());
+        var check = new TaskCompletionSource<IReadOnlyList<LinkState>>();
+        _api.GetLinkStatusAsync(Arg.Any<CancellationToken>()).Returns(check.Task, Task.FromResult<IReadOnlyList<LinkState>>(Array.Empty<LinkState>()));
+        var origin = new TaskCompletionSource<RepositoryListDto>();
+        _api.GetRepositoriesAsync(false, Arg.Any<CancellationToken>()).Returns(Repositories("app", ("app", true)));
+        _api.GetRepositoriesAsync(true, Arg.Any<CancellationToken>()).Returns(origin.Task, Task.FromResult(Repositories("app", ("app", true))));
+        var repositories = new RepositoriesViewModel(TestTexts.Russian, _api, Substitute.For<IDialogService>());
+        var switcher = Substitute.For<IProfileSwitcher>();
+        var main = Create(switcher, repositories: repositories);
+        var first = new ProfileInfo("aaaa0001", "Main", ProfileColor.Blue, DateTimeOffset.UnixEpoch, _root);
+        var second = new ProfileInfo("aaaa0002", "Work", ProfileColor.Green, DateTimeOffset.UnixEpoch, Path.Combine(_root, "work"));
+        main.ActiveProfile = first;
+        await main.InitializeAsync();
+        var refused = new HttpRequestException("No connection could be made because the target machine actively refused it. (127.0.0.1:18443)");
+        var errorDuringSwitch = false;
+        switcher.SwitchAsync(first, second, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                if (!failsAfterLoad)
+                {
+                    // The service of the profile left stops: what was sent to it fails.
+                    check.SetException(refused);
+                    origin.SetException(refused);
+                    errorDuringSwitch = main.Overview.HasError || repositories.HasError;
+                }
+
+                await call.Arg<Func<Task>>()();
+                if (failsAfterLoad)
+                {
+                    check.SetException(refused);
+                    origin.SetException(refused);
+                }
+
+                return new ProfileSwitchResult(true, null);
+            });
+
+        await main.SwitchProfileAsync(second);
+
+        errorDuringSwitch.Should().BeFalse();
+        main.Overview.HasError.Should().BeFalse();
+        repositories.HasError.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies that a switch that changed nothing shows the repositories of the profile again: the service of the profile
+    /// still runs, and what the window forgot when the switch began is asked once more.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Refused_Switch_Shows_The_Repositories_Again()
+    {
+        _api.GetConfigAsync(Arg.Any<CancellationToken>()).Returns(TestData.Config(NodeRole.Workstation));
+        _api.GetStateSummaryAsync(Arg.Any<CancellationToken>()).Returns(TestData.Status());
+        _api.GetLinksAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<LinkDto>());
+        _api.GetLinkStatusAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<LinkState>());
+        _api.GetRepositoriesAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Repositories("app", ("app", true)));
+        var repositories = new RepositoriesViewModel(TestTexts.Russian, _api, Substitute.For<IDialogService>());
+        var switcher = Substitute.For<IProfileSwitcher>();
+        var main = Create(switcher, repositories: repositories);
+        var first = new ProfileInfo("aaaa0001", "Main", ProfileColor.Blue, DateTimeOffset.UnixEpoch, _root);
+        var second = new ProfileInfo("aaaa0002", "Work", ProfileColor.Green, DateTimeOffset.UnixEpoch, Path.Combine(_root, "work"));
+        main.ActiveProfile = first;
+        await main.InitializeAsync();
+        switcher.SwitchAsync(first, second, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(new ProfileSwitchResult(false, "not ours", Changed: false));
+
+        await main.SwitchProfileAsync(second);
+
+        (await WaitUntilAsync(() => repositories.ActiveName == "app")).Should().BeTrue();
+        repositories.Selected!.Name.Should().Be("app");
+    }
+
+    /// <summary>
+    /// Verifies that after a switch the repository of the new profile is shown as soon as its service answers, without
+    /// waiting for the Origin, and that nothing the Origin of the profile left offered stays in the list.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Switch_Shows_The_Repository_Of_The_New_Profile_Before_The_Origin_Answers()
+    {
+        _api.GetConfigAsync(Arg.Any<CancellationToken>()).Returns(TestData.Config(NodeRole.Workstation));
+        _api.GetStateSummaryAsync(Arg.Any<CancellationToken>()).Returns(TestData.Status());
+        _api.GetLinksAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<LinkDto>());
+        _api.GetLinkStatusAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<LinkState>());
+        var repositories = new RepositoriesViewModel(TestTexts.Russian, _api, Substitute.For<IDialogService>());
+        repositories.Configure(NodeRole.Workstation);
+        _api.GetRepositoriesAsync(true, Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult(Repositories("old", ("old", true), ("offered-there", false))),
+            new TaskCompletionSource<RepositoryListDto>().Task);
+        _api.GetRepositoriesAsync(false, Arg.Any<CancellationToken>()).Returns(Repositories("new", ("new", true)));
+        await repositories.LoadAsync();
+        var switcher = Substitute.For<IProfileSwitcher>();
+        var main = Create(switcher, repositories: repositories);
+        var first = new ProfileInfo("aaaa0001", "Main", ProfileColor.Blue, DateTimeOffset.UnixEpoch, _root);
+        var second = new ProfileInfo("aaaa0002", "Work", ProfileColor.Green, DateTimeOffset.UnixEpoch, Path.Combine(_root, "work"));
+        main.ActiveProfile = first;
+        switcher.SwitchAsync(first, second, Arg.Any<Func<Task>>(), Arg.Any<IProgress<ProfileSwitchProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await call.Arg<Func<Task>>()();
+                return new ProfileSwitchResult(true, null);
+            });
+
+        await main.SwitchProfileAsync(second);
+
+        repositories.ActiveName.Should().Be("new");
+        repositories.Items.Select(item => item.Name).Should().Equal("new");
+        repositories.Selected!.Name.Should().Be("new");
     }
 
     /// <summary>
@@ -674,7 +835,8 @@ public sealed class MainViewModelTests : IDisposable
     /// <param name="cards">The cards of the profiles, or <see langword="null"/> without them.</param>
     /// <param name="localizer">The texts of the window and of its pages; <see langword="null"/> takes the Russian ones of the
     /// tests.</param>
-    private MainViewModel Create(IProfileSwitcher? profiles = null, ProfilesViewModel? cards = null, ILocalizer? localizer = null)
+    /// <param name="repositories">The switcher of the repositories, or <see langword="null"/> without it.</param>
+    private MainViewModel Create(IProfileSwitcher? profiles = null, ProfilesViewModel? cards = null, ILocalizer? localizer = null, RepositoriesViewModel? repositories = null)
     {
         var dialogs = Substitute.For<IDialogService>();
         var texts = localizer ?? TestTexts.Russian;
@@ -694,7 +856,22 @@ public sealed class MainViewModelTests : IDisposable
             new BranchViewModel(TestTexts.Russian, _api, dialogs),
             new LogsViewModel(TestTexts.Russian, _api, dialogs),
             new SettingsViewModel(TestTexts.Russian, new LanguageViewModel(TestTexts.Russian, new FakeLanguageService()), _api, dialogs),
+            repositories: repositories,
             profileSwitcher: profiles,
             profiles: cards);
     }
+
+    /// <summary>
+    /// Builds the answer of a Workstation about its repositories.
+    /// </summary>
+    /// <param name="active">The repository the node works with.</param>
+    /// <param name="repositories">The repositories: their names and whether the node keeps them.</param>
+    /// <returns>The answer.</returns>
+    private static RepositoryListDto Repositories(string active, params (string Name, bool IsLocal)[] repositories)
+        => new(
+            NodeRole.Workstation,
+            active,
+            null,
+            repositories.Select(repository => new RepositoryDto(repository.Name, repository.IsLocal ? "/src/" + repository.Name : null, repository.Name == active, repository.IsLocal, true)).ToArray(),
+            null);
 }

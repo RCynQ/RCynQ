@@ -270,6 +270,41 @@ public sealed class RepositoriesViewModelTests
     }
 
     /// <summary>
+    /// Verifies that a reset for another profile empties the switcher, and that an answer or a failure of the service of
+    /// the profile left, coming later, is not shown for the new one.
+    /// </summary>
+    /// <param name="fails">Whether the late call fails instead of answering.</param>
+    /// <returns>A task representing the test.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Late_Answer_Of_The_Profile_Left_Is_Not_Shown(bool fails)
+    {
+        var late = new TaskCompletionSource<RepositoryListDto>();
+        _api.GetRepositoriesAsync(true, Arg.Any<CancellationToken>()).Returns(Task.FromResult(Workstation("app")), late.Task);
+        var repositories = Create(NodeRole.Workstation);
+        await repositories.LoadAsync();
+        var loading = repositories.LoadAsync();
+
+        repositories.Reset();
+        if (fails)
+        {
+            late.SetException(new HttpRequestException("gone"));
+        }
+        else
+        {
+            late.SetResult(Workstation("tools"));
+        }
+
+        await loading;
+        repositories.Items.Should().BeEmpty();
+        repositories.Selected.Should().BeNull();
+        repositories.ActiveName.Should().BeNull();
+        repositories.HasError.Should().BeFalse();
+        repositories.IsBusy.Should().BeFalse();
+    }
+
+    /// <summary>
     /// Creates the view model for a node of a role.
     /// </summary>
     /// <param name="role">The role.</param>

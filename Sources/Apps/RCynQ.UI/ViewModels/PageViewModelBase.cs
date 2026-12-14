@@ -36,6 +36,12 @@ public abstract partial class PageViewModelBase : ObservableObject
     private bool _errorFromRefresh;
 
     /// <summary>
+    /// Counts the times the requests already sent were forgotten: a background request sent before the last time went to
+    /// a service that was replaced, and its failure is not shown.
+    /// </summary>
+    private int _generation;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="PageViewModelBase"/> class.
     /// </summary>
     /// <param name="localizer">The localizer of the texts.</param>
@@ -111,6 +117,21 @@ public abstract partial class PageViewModelBase : ObservableObject
     /// Used for pages that are not on screen when something changes, so a change costs no request until the user looks.
     /// </remarks>
     public void Invalidate() => _isCurrent = false;
+
+    /// <summary>
+    /// Forgets the background requests already sent: the service they went to stops and another one takes its place, so
+    /// their failures say nothing about it. An error a background refresh showed goes too, and the page is outdated.
+    /// </summary>
+    public void ForgetRequests()
+    {
+        _generation++;
+        _isCurrent = false;
+        if (_errorFromRefresh)
+        {
+            ErrorMessage = null;
+            _errorFromRefresh = false;
+        }
+    }
 
     /// <summary>
     /// Loads the page data when the page has none or it is outdated; otherwise does nothing.
@@ -248,7 +269,14 @@ public abstract partial class PageViewModelBase : ObservableObject
     protected async Task<bool> RunQuietAsync(Func<Task> operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
+        var generation = _generation;
         var error = await CaptureErrorAsync(operation);
+        if (generation != _generation)
+        {
+            // Sent to the service that was replaced meanwhile: what it ended with does not describe the new one.
+            return false;
+        }
+
         if (error is not null)
         {
             ErrorMessage = error;

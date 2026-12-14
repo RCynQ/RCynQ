@@ -165,6 +165,43 @@ public sealed class ProfilesViewModelTests : IDisposable
     }
 
     /// <summary>
+    /// Verifies that while the deletion runs its card shows it and the other cards wait, and that the cards come back
+    /// after it ended.
+    /// </summary>
+    /// <returns>A task representing the test.</returns>
+    [Fact]
+    public async Task Running_Delete_Shows_On_Its_Card()
+    {
+        var main = _catalog.Create("Main", ProfileColor.Blue);
+        var work = _catalog.Create("Work", ProfileColor.Green);
+        _catalog.Create("Home", ProfileColor.Amber);
+        var deletion = new TaskCompletionSource<ProfileDeletionResult>();
+        _dialogs.ShowProfileDeleteDialogAsync(Arg.Any<ProfileDeleteDialogViewModel>()).Returns(true);
+        _deletion.DeleteAsync(Arg.Any<ProfileInfo>(), Arg.Any<CancellationToken>()).Returns(deletion.Task);
+        var profiles = Create();
+        profiles.Reload(main.Id);
+        profiles.Message = "earlier";
+
+        var running = profiles.DeleteCommand.ExecuteAsync(profiles.Cards[1]);
+
+        profiles.Cards[1].IsDeleting.Should().BeTrue();
+        profiles.Cards[1].IsLocked.Should().BeFalse("the card being deleted stays bright to show the progress");
+        profiles.Cards[0].IsLocked.Should().BeTrue();
+        profiles.Cards[2].IsLocked.Should().BeTrue();
+        profiles.Cards[2].IsDeleting.Should().BeFalse();
+        profiles.Message.Should().BeNull("the message of an earlier change does not hang over the new one");
+        profiles.CanAdd.Should().BeFalse();
+
+        _catalog.Remove(work.Id);
+        deletion.SetResult(new ProfileDeletionResult(true, "deleted"));
+        await running;
+
+        profiles.Cards.Select(card => card.Name).Should().Equal("Main", "Home");
+        profiles.Cards.Should().OnlyContain(card => !card.IsLocked && !card.IsDeleting);
+        profiles.CanAdd.Should().BeTrue();
+    }
+
+    /// <summary>
     /// Verifies that the page leaves toward the chosen card: to the left for a card further right, to the right for one
     /// further left, and that the switch takes the colour of the chosen profile.
     /// </summary>

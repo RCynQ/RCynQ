@@ -21,6 +21,10 @@ public sealed partial class ProfileCardViewModel : ObservableObject
     [ObservableProperty]
     private bool _isLocked;
 
+    /// <summary>Whether the profile of the card is being deleted, so the card shows the progress.</summary>
+    [ObservableProperty]
+    private bool _isDeleting;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ProfileCardViewModel"/> class.
     /// </summary>

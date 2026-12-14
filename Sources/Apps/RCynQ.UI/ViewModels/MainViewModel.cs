@@ -99,6 +99,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Whether a switch of the profile runs, so the cards and the choice of the repository wait for it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStartingShown))]
+    [NotifyCanExecuteChangedFor(nameof(SelectTabCommand), nameof(RefreshCommand))]
     private bool _isSwitchingProfile;
 
     /// <summary>The step a switch of the profile is at, or <see langword="null"/>.</summary>
@@ -409,6 +410,10 @@ public sealed partial class MainViewModel : ObservableObject
             SetConnected(false);
         }
 
+        // The repositories in the background, while the page loads: what this node keeps at once, what the Origin offers
+        // when the link answers, which may take a while.
+        _ = LoadRepositoriesAsync();
+
         // The page on screen is filled before this returns, so behind the splash the window gets its data and never
         // shows the empty page of a node that is still loading. A page asks there only what the service knows at once;
         // what takes the network or a walk over the working tree comes in the background.
@@ -424,9 +429,22 @@ public sealed partial class MainViewModel : ObservableObject
                 Debug.WriteLine($"The first page did not load: {ex}");
             }
         }
+    }
 
-        // In the background: what the Origin offers is asked through the link, which may take a while.
-        _ = Repositories?.LoadAsync();
+    /// <summary>
+    /// Loads the repositories of the node: first what the service knows itself, so the switcher shows the current one at
+    /// once, then what the Origin offers.
+    /// </summary>
+    /// <returns>A task that completes when both answers were shown.</returns>
+    private async Task LoadRepositoriesAsync()
+    {
+        if (Repositories is null)
+        {
+            return;
+        }
+
+        await Repositories.LoadAsync(askOrigin: false);
+        await Repositories.LoadAsync();
     }
 
     /// <summary>
@@ -436,7 +454,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void Navigate(TabKey key)
     {
         var tab = _allTabs.FirstOrDefault(item => item.Key == key && item.IsAvailable);
-        if (tab is not null)
+        if (tab is not null && !IsSwitchingProfile)
         {
             SelectedTab = tab;
         }
@@ -545,9 +563,14 @@ public sealed partial class MainViewModel : ObservableObject
     /// Reloads the current page, or retries initialization (including starting the service) when it failed before.
     /// </summary>
     /// <returns>A task representing the operation.</returns>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRefresh))]
     private async Task RefreshAsync()
     {
+        if (!CanRefresh())
+        {
+            return;
+        }
+
         if (!_initialized || !_events.IsConnected)
         {
             await InitializeAsync();
@@ -564,14 +587,27 @@ public sealed partial class MainViewModel : ObservableObject
     /// Selects a tab.
     /// </summary>
     /// <param name="tab">The tab.</param>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSelectTab))]
     private void SelectTab(NavigationItemViewModel? tab)
     {
-        if (tab is { IsAvailable: true })
+        if (tab is { IsAvailable: true } && CanSelectTab(tab))
         {
             SelectedTab = tab;
         }
     }
+
+    /// <summary>
+    /// Tells whether the user may go to another tab: not while the profile switches, whose steps the page on screen shows.
+    /// </summary>
+    /// <param name="tab">The tab.</param>
+    /// <returns><see langword="true"/> when the tab may be selected.</returns>
+    private bool CanSelectTab(NavigationItemViewModel? tab) => !IsSwitchingProfile;
+
+    /// <summary>
+    /// Tells whether the user may refresh: not while the profile switches, which stops and starts the service itself.
+    /// </summary>
+    /// <returns><see langword="true"/> when a refresh may run.</returns>
+    private bool CanRefresh() => !IsSwitchingProfile;
 
     /// <summary>
     /// Switches to another Workstation profile: its service runs instead of the one of the active profile, and the window
@@ -595,6 +631,9 @@ public sealed partial class MainViewModel : ObservableObject
         ReturnProfile = null;
         _switchingTo = to;
 
+        // What was sent to the service of the profile left fails when it stops: none of that is shown.
+        ForgetServiceRequests();
+
         // A message about the profile being left does not belong to the next one; the new profile may give its own.
         var notice = ProfileNotice;
         ProfileNotice = null;
@@ -606,6 +645,7 @@ public sealed partial class MainViewModel : ObservableObject
                 // Nothing was touched: the profile stays with its message, and a reason, if any, is shown.
                 AccentColor = from.Color;
                 ProfileNotice = notice;
+                ReloadAfterRefusedSwitch();
                 if (result.Error is not null)
                 {
                     StartupError = result.Error;
@@ -644,12 +684,42 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Forgets the requests the pages and the repositories sent to the running service, which a switch stops.
+    /// </summary>
+    private void ForgetServiceRequests()
+    {
+        foreach (var tab in _allTabs)
+        {
+            tab.Page.ForgetRequests();
+        }
+
+        Repositories?.Reset();
+    }
+
+    /// <summary>
+    /// Loads again what a switch that changed nothing had forgotten: the service of the profile still runs.
+    /// </summary>
+    private void ReloadAfterRefusedSwitch()
+    {
+        if (!_initialized)
+        {
+            return;
+        }
+
+        _ = CurrentPage?.RefreshAsync();
+        _ = LoadRepositoriesAsync();
+    }
+
+    /// <summary>
     /// Loads the window again for the profile that runs now.
     /// </summary>
     /// <returns>A task that completes when the window shows the new profile.</returns>
     private Task ReloadAsync()
     {
         _initialized = false;
+
+        // The repositories shown belong to the profile left: the switcher is emptied until the new service answers.
+        Repositories?.Reset();
         return InitializeAsync();
     }
 
@@ -986,7 +1056,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void SetConnected(bool connected)
     {
         // Events were missed while the stream was down, so nothing the pages show can be trusted any more.
-        if (connected && _eventsLost && _initialized)
+        if (connected && _eventsLost && _initialized && !IsSwitchingProfile)
         {
             InvalidatePages(except: CurrentPage);
             _ = CurrentPage?.RefreshAsync();

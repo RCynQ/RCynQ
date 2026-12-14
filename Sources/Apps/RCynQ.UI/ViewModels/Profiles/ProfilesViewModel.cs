@@ -300,8 +300,8 @@ public sealed partial class ProfilesViewModel : ObservableObject
             return;
         }
 
-        IsBusy = true;
-        OnPropertyChanged(nameof(CanAdd));
+        Message = null;
+        ShowDeleting(card);
         try
         {
             var result = await _deletion.DeleteAsync(card.Profile, CancellationToken.None);
@@ -313,5 +313,22 @@ public sealed partial class ProfilesViewModel : ObservableObject
             OnPropertyChanged(nameof(CanAdd));
             Reload(_activeId);
         }
+    }
+
+    /// <summary>
+    /// Shows that a deletion runs: its card runs the progress and the other cards wait. The cards built again after
+    /// the deletion come without either.
+    /// </summary>
+    /// <param name="deleting">The card of the profile being deleted.</param>
+    private void ShowDeleting(ProfileCardViewModel deleting)
+    {
+        IsBusy = true;
+        foreach (var card in Cards)
+        {
+            card.IsDeleting = card == deleting;
+            card.IsLocked = card != deleting;
+        }
+
+        OnPropertyChanged(nameof(CanAdd));
     }
 }

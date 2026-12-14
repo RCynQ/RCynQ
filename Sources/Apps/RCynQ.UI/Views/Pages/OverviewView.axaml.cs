@@ -83,7 +83,34 @@ public partial class OverviewView : UserControl
         }
 
         FollowProfiles(_overview?.Profiles);
+        if (_overview is not null)
+        {
+            // The page comes on the screen in the middle of a switch or after one it did not see: it takes the state as it
+            // is, so the steps of the switch never show over the content.
+            ShowCurrentState();
+        }
     }
+
+    /// <summary>
+    /// Puts the content where the state of the switch wants it, without moving it: away while a switch runs, in place
+    /// otherwise.
+    /// </summary>
+    private void ShowCurrentState()
+    {
+        if (_profiles is { IsSwitching: true })
+        {
+            Slide(Toward(), 0, animated: false);
+            return;
+        }
+
+        Slide(0, 1, animated: false);
+    }
+
+    /// <summary>
+    /// Gives the offset the content leaves to: toward the card of the profile the switch goes to.
+    /// </summary>
+    /// <returns>The offset, in pixels.</returns>
+    private double Toward() => _profiles?.Direction == SlideDirection.Left ? -SLIDE_DISTANCE : SLIDE_DISTANCE;
 
     /// <summary>
     /// Follows the cards when the overview gets them.
@@ -128,7 +155,7 @@ public partial class OverviewView : UserControl
             return;
         }
 
-        var toward = _profiles.Direction == SlideDirection.Left ? -SLIDE_DISTANCE : SLIDE_DISTANCE;
+        var toward = Toward();
         if (_profiles.IsSwitching)
         {
             Slide(toward, 0, animated: true);

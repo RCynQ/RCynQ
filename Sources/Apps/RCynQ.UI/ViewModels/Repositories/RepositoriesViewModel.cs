@@ -77,6 +77,12 @@ public sealed partial class RepositoriesViewModel : ObservableObject
     private bool _loading;
 
     /// <summary>
+    /// Counts the resets: a call made before the last one belongs to the service of a profile left, and what it brings
+    /// is not shown.
+    /// </summary>
+    private int _generation;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="RepositoriesViewModel"/> class.
     /// </summary>
     /// <param name="localizer">The localizer of the texts.</param>
@@ -149,6 +155,21 @@ public sealed partial class RepositoriesViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Forgets everything known about the repositories: the node now belongs to another profile.
+    /// </summary>
+    public void Reset()
+    {
+        _generation++;
+        _dismissedPeer = null;
+        ActiveName = null;
+        PeerName = null;
+        CatalogError = null;
+        ErrorMessage = null;
+        IsBusy = false;
+        Replace(Array.Empty<RepositoryItemViewModel>());
+    }
+
+    /// <summary>
     /// Loads the repositories from the service.
     /// </summary>
     /// <param name="askOrigin">Whether a Workstation asks the Origin for what it offers, which needs the link to it.</param>
@@ -161,7 +182,15 @@ public sealed partial class RepositoriesViewModel : ObservableObject
             return;
         }
 
-        await RunAsync(async () => Apply(await _api.GetRepositoriesAsync(askOrigin)));
+        var generation = _generation;
+        await RunAsync(async () =>
+        {
+            var list = await _api.GetRepositoriesAsync(askOrigin);
+            if (generation == _generation)
+            {
+                Apply(list);
+            }
+        });
     }
 
     /// <summary>
@@ -432,24 +461,32 @@ public sealed partial class RepositoriesViewModel : ObservableObject
     /// <returns><see langword="true"/> when the call completed.</returns>
     private async Task<bool> RunAsync(Func<Task> operation)
     {
+        var generation = _generation;
         IsBusy = true;
         ErrorMessage = null;
         try
         {
             await operation();
-            return true;
+            return generation == _generation;
         }
-        catch (ServiceApiException ex)
+        catch (ServiceApiException ex) when (generation == _generation)
         {
             ErrorMessage = _localizer.Describe(ex);
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        catch (Exception ex) when ((ex is HttpRequestException or OperationCanceledException) && generation == _generation)
         {
             ErrorMessage = _localizer.Format("Common.ServiceUnavailable", _localizer.Describe(ex));
         }
+        catch (Exception ex) when (ex is ServiceApiException or HttpRequestException or OperationCanceledException)
+        {
+            // The service of a profile left failed after the reset: the new profile has nothing to do with it.
+        }
         finally
         {
-            IsBusy = false;
+            if (generation == _generation)
+            {
+                IsBusy = false;
+            }
         }
 
         return false;

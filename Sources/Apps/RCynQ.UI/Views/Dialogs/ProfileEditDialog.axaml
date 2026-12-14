@@ -10,12 +10,25 @@
                      Width="460" SizeToContent="Height" CanResize="False"
                      WindowStartupLocation="CenterOwner">
   <dialogs:DialogWindow.Styles>
+    <!-- The chosen colour is ringed in itself and glows; the one under the pointer shows a faint ring. -->
     <Style Selector="ListBox.swatches ListBoxItem">
-      <Setter Property="Padding" Value="3" />
-      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="25" />
+    </Style>
+    <Style Selector="ListBox.swatches ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="ListBox.swatches ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource HoverBackgroundBrush}" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.swatches Ellipse.ring">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="ListBox.swatches ListBoxItem:pointerover Ellipse.ring">
+      <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <Style Selector="ListBox.swatches ListBoxItem:selected Ellipse.ring">
+      <Setter Property="Opacity" Value="1" />
     </Style>
   </dialogs:DialogWindow.Styles>
   <StackPanel Margin="22" Spacing="14">
@@ -32,13 +45,17 @@
       <ListBox Classes="swatches" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedChoice}" Background="Transparent">
         <ListBox.ItemsPanel>
           <ItemsPanelTemplate>
-            <StackPanel Orientation="Horizontal" Spacing="6" />
+            <StackPanel Orientation="Horizontal" Spacing="2" />
           </ItemsPanelTemplate>
         </ListBox.ItemsPanel>
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="profiles:ProfileColorChoice">
-            <Ellipse Width="22" Height="22" Fill="{Binding Brush}"
-                     ToolTip.Tip="{Binding Name}" AutomationProperties.Name="{Binding Name}" />
+            <!-- Room around the ring keeps its glow inside the list, which cuts what goes beyond it. -->
+            <Panel Width="32" Height="32" Margin="7,8"
+                   ToolTip.Tip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+              <Ellipse Classes="ring" Stroke="{Binding Brush}" StrokeThickness="2.5" Effect="{Binding Glow}" />
+              <Ellipse Width="22" Height="22" Fill="{Binding Brush}" />
+            </Panel>
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>

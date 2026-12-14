@@ -11,6 +11,12 @@ namespace RCynQ.UI.ViewModels.Profiles;
 /// </summary>
 public sealed class ProfileColorChoice
 {
+    /// <summary>How far the glow of the chosen swatch spreads, in pixels.</summary>
+    private const double GLOW_RADIUS = 14;
+
+    /// <summary>How strong the glow of the chosen swatch is.</summary>
+    private const double GLOW_OPACITY = 1;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ProfileColorChoice"/> class.
     /// </summary>
@@ -20,7 +26,9 @@ public sealed class ProfileColorChoice
     {
         ArgumentNullException.ThrowIfNull(localizer);
         Color = color;
-        Brush = new ImmutableSolidColorBrush(ProfilePalette.Color(color));
+        var shade = ProfilePalette.Color(color);
+        Brush = new ImmutableSolidColorBrush(shade);
+        Glow = new ImmutableDropShadowEffect(0, 0, GLOW_RADIUS, shade, GLOW_OPACITY);
         Name = localizer.Get($"Profile.Color.{color}");
     }
 
@@ -29,6 +37,9 @@ public sealed class ProfileColorChoice
 
     /// <summary>Gets the brush the swatch is painted with.</summary>
     public IBrush Brush { get; }
+
+    /// <summary>Gets the glow in this colour around the ring of the chosen swatch.</summary>
+    public IEffect Glow { get; }
 
     /// <summary>Gets the name of the colour, read out for the swatch.</summary>
     public string Name { get; }

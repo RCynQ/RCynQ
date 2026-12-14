@@ -82,20 +82,30 @@
                         BorderThickness="1"
                         CornerRadius="{StaticResource CardRadius}"
                         ClipToBounds="True">
-                  <DockPanel>
-                    <Border DockPanel.Dock="Left" Width="4" Background="{Binding Brush}" />
-                    <StackPanel Margin="12,0" VerticalAlignment="Center" Spacing="2">
-                      <DockPanel>
-                        <Border DockPanel.Dock="Right" Margin="8,0,0,0" Padding="6,0" VerticalAlignment="Center"
-                                BorderBrush="{Binding Brush}" BorderThickness="1" CornerRadius="10"
-                                IsVisible="{Binding IsActive}">
-                          <TextBlock FontSize="10" Foreground="{Binding Brush}" Text="{loc:Loc Profile.ActiveBadge}" />
-                        </Border>
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                      </DockPanel>
-                      <TextBlock Classes="muted mono" FontSize="12" Text="{Binding NodeText}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                  </DockPanel>
+                  <Panel>
+                    <DockPanel>
+                      <Border DockPanel.Dock="Left" Width="4" Background="{Binding Brush}" />
+                      <StackPanel Margin="12,0" VerticalAlignment="Center" Spacing="2">
+                        <DockPanel>
+                          <Border DockPanel.Dock="Right" Margin="8,0,0,0" Padding="6,0" VerticalAlignment="Center"
+                                  BorderBrush="{Binding Brush}" BorderThickness="1" CornerRadius="10"
+                                  IsVisible="{Binding IsActive}">
+                            <TextBlock FontSize="10" Foreground="{Binding Brush}" Text="{loc:Loc Profile.ActiveBadge}" />
+                          </Border>
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <TextBlock Classes="muted mono" FontSize="12" Text="{Binding NodeText}" TextTrimming="CharacterEllipsis"
+                                   IsVisible="{Binding !IsDeleting}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsDeleting}">
+                          <Arc Classes="busy-ring" Width="11" Height="11" StrokeThickness="2" Stroke="{Binding Brush}" />
+                          <TextBlock Classes="secondary" FontSize="12" Text="{loc:Loc Profile.Deleting}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </StackPanel>
+                    </DockPanel>
+                    <!-- While its profile is being deleted, a bar in the colour of the profile runs along the bottom of the card. -->
+                    <ProgressBar Classes="thin" VerticalAlignment="Bottom" IsIndeterminate="True"
+                                 Foreground="{Binding Brush}" IsVisible="{Binding IsDeleting}" />
+                  </Panel>
                 </Border>
                 <!-- The active card is outlined and faintly filled in the colour of its profile. -->
                 <Border IsVisible="{Binding IsActive}"

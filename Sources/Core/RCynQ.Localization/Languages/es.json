@@ -1369,6 +1369,7 @@
   "Profile.Delete.Confirm": "Eliminar perfil",
   "Profile.Delete.NoCli": "no se encontró la herramienta de línea de comandos rcynq junto a la aplicación",
   "Profile.Deleted": "Se eliminó el perfil «{0}».",
+  "Profile.Deleting": "Eliminando",
   "Profile.DeleteFailed": "No se pudo eliminar el perfil «{0}»: {1}",
   "Profile.ActiveMissing": "No se encontró el perfil activo; está abierto el perfil «{0}».",
   "Profile.DataLost": "Los datos del perfil han desaparecido y sus claves se han creado de nuevo. Su Origin y sus Relay ya no lo reconocen: vuelva a conectarlos.",

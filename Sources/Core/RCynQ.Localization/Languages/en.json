@@ -1369,6 +1369,7 @@
   "Profile.Delete.Confirm": "Delete profile",
   "Profile.Delete.NoCli": "the command line tool rcynq was not found next to the application",
   "Profile.Deleted": "Profile \"{0}\" was deleted.",
+  "Profile.Deleting": "Deleting",
   "Profile.DeleteFailed": "Profile \"{0}\" could not be deleted: {1}",
   "Profile.ActiveMissing": "The active profile was not found, profile \"{0}\" is open.",
   "Profile.DataLost": "The data of the profile are gone and its keys were made anew. Its Origin and Relays no longer know it: connect them again.",
